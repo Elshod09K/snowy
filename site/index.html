@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snowy — snow for your Mac desktop</title>
+<meta name="description" content="A free Mac app that lets snow fall and pile up on your desktop, windows and Dock. Dig it, roll snowballs, build a snowman.">
+<meta property="og:title" content="Snowy — snow for your Mac desktop">
+<meta property="og:description" content="Snow that falls and piles up on your desktop, windows and Dock. Free and open source.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9D%84%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --night: #0b1626; --dusk: #16304f; --ink: #eef4fb; --soft: #a9bcd3;
+    --line: rgba(255,255,255,.14); --card: rgba(13,27,46,.72); --accent: #ffd27a; --accent-ink: #2a1c00;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--ink);
+    background: linear-gradient(180deg, var(--night) 0%, var(--dusk) 70%, #24476f 100%) fixed;
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  }
+  canvas#sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+  main { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 72px 20px 220px; }
+  h1 { font-size: clamp(44px, 9vw, 76px); line-height: 1.02; letter-spacing: -.03em; margin: 0 0 18px; font-weight: 700; }
+  h2 { font-size: 22px; letter-spacing: -.01em; margin: 56px 0 14px; }
+  p { margin: 0 0 14px; }
+  .lead { font-size: 20px; color: var(--soft); max-width: 34em; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 30px 0 10px; }
+  .button {
+    display: inline-block; padding: 14px 24px; border-radius: 12px; font-weight: 650; text-decoration: none;
+    background: var(--accent); color: var(--accent-ink);
+  }
+  .button:hover { filter: brightness(1.07); }
+  .button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .note { color: var(--soft); font-size: 15px; }
+  ul.features { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+  ul.features li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  ul.features b { display: block; }
+  ul.features span { color: var(--soft); font-size: 16px; }
+  ol { padding-left: 22px; margin: 0 0 14px; }
+  ol li { margin-bottom: 6px; }
+  code { background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: 8px; padding: 2px 7px;
+    font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  a { color: #bfe0ff; }
+  footer { margin-top: 60px; color: var(--soft); font-size: 15px; }
+  @media (min-width: 640px) { ul.features { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <h1>Snow for your Mac desktop.</h1>
+  <p class="lead">Snowy lets real-looking snow fall on your desktop. It piles up on your windows, the Dock and the floor of the screen, and you can dig it, roll it and build a snowman.</p>
+  <div class="actions">
+    <a class="button" href="https://github.com/Elshod09K/snowy/releases/latest/download/Snowy-macOS-arm64.zip">Download for Mac</a>
+    <a class="button ghost" href="https://github.com/Elshod09K/snowy">Source on GitHub</a>
+  </div>
+  <p class="note">Free. Needs an Apple Silicon Mac with macOS 14 or later. 2 MB.</p>
+
+  <h2>What it does</h2>
+  <ul class="features">
+    <li><b>Snow that builds up slowly</b><span>Piles grow only where flakes land, and slide when they get too steep.</span></li>
+    <li><b>No limit on the floor</b><span>Leave it running and the drift keeps rising up the screen.</span></li>
+    <li><b>Heavy storm</b><span>Far more flakes, falling faster, with swinging gusts.</span></li>
+    <li><b>A shovel that digs</b><span>Cut a pit, bank the snow beside it, watch the walls slump back.</span></li>
+    <li><b>Snowballs and snowmen</b><span>Hold Option to roll a ball. Stack three and the top one gets a face.</span></li>
+    <li><b>Your own falling picture</b><span>Make any image fall and spin in place of snowflakes.</span></li>
+  </ul>
+
+  <h2>First launch</h2>
+  <p>The app is not notarized by Apple, so macOS blocks it the first time.</p>
+  <ol>
+    <li>Unzip the download and drag <b>Snowy.app</b> into <b>Applications</b>.</li>
+    <li>Try to open it once. macOS will refuse.</li>
+    <li>Open <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</li>
+  </ol>
+  <p class="note">Or run this once in Terminal: <code>xattr -dr com.apple.quarantine /Applications/Snowy.app</code></p>
+  <p>A snowflake appears in the menu bar. Everything is in that menu. Your desktop stays clickable the whole time.</p>
+
+  <footer>
+    Made by Elshod. Built on <a href="https://github.com/soloiaros/snowy-mac">Snowy</a> by Yaroslav Solovev, MIT licence.
+    Move your pointer through the snow at the bottom of this page.
+  </footer>
+</main>
+<script>
+(() => {
+  const canvas = document.getElementById('sky'), ctx = canvas.getContext('2d');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const step = 4, repose = 0.78 * step;
+  let w = 0, h = 0, ratio = 1, heights = [], flakes = [], pointer = null, last = 0;
+  function resize() {
+    ratio = Math.min(2, devicePixelRatio || 1);
+    w = innerWidth; h = innerHeight;
+    canvas.width = w * ratio; canvas.height = h * ratio;
+    const count = Math.ceil(w / step) + 1, old = heights;
+    heights = Array.from({ length: count }, (_, i) => old[i] ?? (still ? 26 + Math.sin(i * 0.05) * 8 : 0));
+    const wanted = Math.round(Math.min(260, w * h / 5200));
+    while (flakes.length < wanted) flakes.push(flake(true));
+    flakes.length = wanted;
+  }
+  function flake(anywhere) {
+    const r = 1 + Math.random() * 2.2;
+    return { x: Math.random() * w, y: anywhere ? Math.random() * h : -8, r, v: 28 + r * 22, phase: Math.random() * 6.28 };
+  }
+  function settle() {
+    for (let i = 0; i < heights.length - 1; i++) {
+      const d = heights[i] - heights[i + 1];
+      if (Math.abs(d) > repose) {
+        const move = (d - Math.sign(d) * repose) * 0.4;
+        heights[i] -= move; heights[i + 1] += move;
+      }
+    }
+  }
+  function dig() {
+    if (!pointer) return;
+    const radius = 30, limit = h * 0.45;
+    let lifted = 0;
+    const from = Math.max(0, Math.ceil((pointer.x - radius) / step));
+    const to = Math.min(heights.length - 1, Math.floor((pointer.x + radius) / step));
+    for (let i = from; i <= to; i++) {
+      const dx = i * step - pointer.x;
+      const allowed = Math.max(0, h - pointer.y - Math.sqrt(radius * radius - dx * dx));
+      if (heights[i] > allowed) { lifted += heights[i] - allowed; heights[i] = allowed; }
+    }
+    if (lifted <= 0) return;
+    const side = pointer.dx >= 0 ? 1 : -1;
+    let edge = side > 0 ? to + 1 : from - 1;
+    if (edge < 0 || edge >= heights.length) edge = side > 0 ? from - 1 : to + 1;
+    for (let k = 0; lifted > 0.01 && k < 60; k++) {
+      const i = edge + (edge > to ? k : -k);
+      if (i < 0 || i >= heights.length) break;
+      const add = Math.min(lifted, Math.max(1, lifted * 0.2), limit - heights[i]);
+      if (add > 0) { heights[i] += add; lifted -= add; }
+    }
+  }
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#fff';
+    const cap = Math.min(150, h * 0.22);
+    for (const f of flakes) {
+      f.phase += dt;
+      f.y += f.v * dt; f.x += Math.sin(f.phase) * 14 * dt;
+      if (f.x < -6) f.x = w + 4; else if (f.x > w + 6) f.x = -4;
+      const i = Math.max(0, Math.min(heights.length - 1, Math.round(f.x / step)));
+      if (f.y >= h - heights[i]) {
+        if (heights[i] < cap) for (let o = -2; o <= 2; o++) {
+          const j = i + o;
+          if (j >= 0 && j < heights.length) heights[j] += f.r * f.r * 0.5 * (3 - Math.abs(o)) / 9;
+        }
+        Object.assign(f, flake(false));
+      }
+      ctx.globalAlpha = 0.55 + f.r * 0.14;
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.2832); ctx.fill();
+    }
+    dig(); settle();
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.moveTo(0, h);
+    for (let i = 0; i < heights.length; i++) ctx.lineTo(i * step, h - heights[i]);
+    ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+    if (!still) requestAnimationFrame(frame);
+  }
+  addEventListener('resize', resize);
+  addEventListener('pointermove', e => {
+    pointer = { x: e.clientX, y: e.clientY, dx: pointer ? e.clientX - pointer.x || pointer.dx : 0 };
+  });
+  addEventListener('pointerleave', () => { pointer = null; });
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
