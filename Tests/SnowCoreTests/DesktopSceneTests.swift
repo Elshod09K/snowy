@@ -97,7 +97,7 @@ final class DesktopSceneTests: XCTestCase {
             let scene = DesktopSceneBuilder.build(displayBounds: display, menuInset: 24,
                                                   windows: [window(1, bounds, layer: layer)])
             XCTAssertEqual(scene.bodies.map(\.id), [1])
-            XCTAssertEqual(scene.surfaces[0].snowfallSpans, [Span(0, 300), Span(650, 1000)])
+            XCTAssertEqual(scene.surfaces[0].snowfallSpans, [Span(0, 1000)])
         }
     }
 
@@ -148,7 +148,7 @@ final class DesktopSceneTests: XCTestCase {
             windows: [window(1, CGRect(x: 100, y: 400, width: 400, height: 400))])
         XCTAssertEqual(scene.surfaces[0].id, UInt64.max)
         XCTAssertEqual(scene.surfaces[0].y, 800)
-        XCTAssertEqual(scene.surfaces[0].visibleSpans, [Span(0, 100), Span(500, 1000)])
+        XCTAssertEqual(scene.surfaces[0].visibleSpans, [Span(0, 1000)])
     }
 
     func testFloatingWindowShadowsAmbientFloorSnowButLeavesSupportForSweptSnow() {
@@ -156,7 +156,7 @@ final class DesktopSceneTests: XCTestCase {
             windows: [window(1, CGRect(x: 100, y: 200, width: 400, height: 300))])
         let floor = scene.surfaces[0]
         XCTAssertEqual(floor.visibleSpans, [Span(0, 1000)])
-        XCTAssertEqual(floor.snowfallSpans, [Span(0, 100), Span(500, 1000)])
+        XCTAssertEqual(floor.snowfallSpans, [Span(0, 1000)])
         XCTAssertTrue(floor.isExposed(at: 300), "Snow pushed around the window may still settle on the floor")
         XCTAssertFalse(floor.isSnowExposed(at: 300), "Ambient snowfall must not appear through a window roof")
     }

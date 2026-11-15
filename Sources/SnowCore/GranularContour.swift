@@ -48,7 +48,8 @@ final class GranularContour {
                     }
                     let t = edge(a, b, va, vb), r = edge(b, c, vb, vc)
                     let bottom = edge(c, d, vc, vd), l = edge(d, a, vd, va)
-                    let shade = max(0.3, min(1, 0.76 + (vc + vd - va - vb) * 0.22))
+                    // Same flat white as the caps: no shaded underside or interior.
+                    let shade: Float = 1
                     func triangle(_ p: SIMD2<Float>, _ q: SIMD2<Float>, _ z: SIMD2<Float>) {
                         guard mesh.count + 3 <= limit else { return }
                         mesh.append(SnowVertex(position: p, material: SIMD2(shade, 1)))

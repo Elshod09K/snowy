@@ -23,8 +23,11 @@ final class SnowyUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
         availableVersion != nil && !driver.installRequested && !updater.sessionInProgress
     }
 
+    /// A build without a feed (a fork's local build) never looks for the original app's updates.
+    private var hasFeed: Bool { Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil }
+
     func probeForUpdates(force: Bool = false) {
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard hasFeed, Bundle.main.bundleURL.pathExtension == "app" else { return }
         let now = CACurrentMediaTime()
         guard force || now - lastProbeTime >= 300 else { return }
         guard updater.canCheckForUpdates else { return }
@@ -33,7 +36,7 @@ final class SnowyUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func start() {
-        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard hasFeed, Bundle.main.bundleURL.pathExtension == "app" else { return }
         do {
             try updater.start()
             if updater.automaticallyChecksForUpdates {
@@ -45,7 +48,7 @@ final class SnowyUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func install() {
-        guard canInstall, updater.canCheckForUpdates else { return }
+        guard hasFeed, canInstall, updater.canCheckForUpdates else { return }
         driver.installRequested = true
         isUpdating = true
         onChange?()

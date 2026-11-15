@@ -161,16 +161,12 @@ public enum DesktopSceneBuilder {
   bottomSlope: tilts[record.id]?.bottom ?? 0)
         }
         let width = Float(display.width), height = Float(display.height)
-        var groundSpans = [Span(0, width)]
-        var groundSnowfall = [Span(0, width)]
-        for body in bodies {
-            groundSnowfall = Geometry.subtract(Span(Float(body.bounds.minX), Float(body.bounds.maxX)), from: groundSnowfall)
-        }
-        // The compositor already hides snow behind the real Dock. Keep floor geometry
-        // continuous under the tray, whose estimated edge may not match its visible edge.
-        for body in bodies where body.id != dockID && body.bounds.maxY >= display.height - 0.5 {
-            groundSpans = Geometry.subtract(Span(Float(body.bounds.minX), Float(body.bounds.maxX)), from: groundSpans)
-        }
+        let groundSpans = [Span(0, width)]
+        // Snow settles across the whole desktop floor, including beneath floating windows,
+        // alongside the caps that gather on the windows themselves.
+        let groundSnowfall = [Span(0, width)]
+        // Windows cover the floor snow behind them; it stays continuous so a deep drift
+        // still shows above a window standing on the screen bottom.
         // Ground must survive a surface-budget truncation.
         var surfaces = [Surface(id: groundID, x: 0, y: height, width: width, visibleSpans: groundSpans,
                                 snowfallSpans: groundSnowfall)]

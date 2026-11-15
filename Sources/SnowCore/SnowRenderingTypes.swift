@@ -8,6 +8,8 @@ public struct SnowParticle: Sendable {
     var phase: Float
     var remainingLife: Float
     public var mass: Float = 1
+    /// Falls in the far layer: it passes behind windows and lands on the desktop floor.
+    public var isBackground = false
 }
 
 /// GPU layouts match Metal: 16 bytes per snow vertex and falling-flake instance.

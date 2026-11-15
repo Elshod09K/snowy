@@ -4,14 +4,24 @@ public enum Snowfall: String, CaseIterable, Sendable {
     case light = "Light"
     case steady = "Steady"
     case flurry = "Flurry"
+    case heavy = "Heavy"
 
     public var density: Float {
         switch self {
         case .light: 0.55
         case .steady: 1
         case .flurry: 1.65
+        case .heavy: 5.5
         }
     }
+
+    /// Share of the flake budget in the air. Only the storm goes past the ordinary budget.
+    public var flakeScale: Float {
+        self == .heavy ? SimulationBudget.stormFlakeScale : min(1, density / Snowfall.flurry.density)
+    }
+
+    /// A storm drives flakes down harder and throws them sideways in long gusts.
+    public var isStorm: Bool { self == .heavy }
 }
 
 public struct RenderPolicy: Equatable, Sendable {
@@ -42,6 +52,9 @@ public struct SimulationBudget: Sendable {
     public let cells: Int
     public let surfaces: Int
     /// Reuse the previous transport allocation as a bounded granular pool, without particle blobs.
+    public static let stormFlakeScale: Float = 4
+    /// Allocation for falling flakes, including the extra a Heavy storm puts in the air.
+    public var flakeCapacity: Int { Int(Float(flakes) * Self.stormFlakeScale) }
     public var maximumGranules: Int { min(cells * 8, debris * 128) }
     public var maximumSnowVertices: Int { (cells + maximumGranules) * 12 }
 

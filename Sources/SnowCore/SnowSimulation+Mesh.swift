@@ -5,6 +5,8 @@ extension SnowSimulation {
     public func rebuildMesh() {
         mesh.removeAll(keepingCapacity: true)
         elevatedMeshRanges.removeAll(keepingCapacity: true)
+        floorMeshRange = 0..<0
+        floorDepth = 0
         for drift in drifts {
             let surface = drift.surface
             let start = mesh.count
@@ -21,8 +23,9 @@ extension SnowSimulation {
                     guard mesh.count + 12 <= budget.cells * 12 else { break }
                     let x0 = surface.x + left, x1 = surface.x + right
                     let y0 = surface.baseY(at: left), y1 = surface.baseY(at: right)
-                    let bottom0 = SnowVertex(position: SIMD2(x0, y0 + 0.4), material: SIMD2(0, 0.88))
-                    let bottom1 = SnowVertex(position: SIMD2(x1, y1 + 0.4), material: SIMD2(0, 0.88))
+                    // One colour from base to crest, matching the loose snow that rests on it.
+                    let bottom0 = SnowVertex(position: SIMD2(x0, y0 + 0.4), material: SIMD2(1, 1))
+                    let bottom1 = SnowVertex(position: SIMD2(x1, y1 + 0.4), material: SIMD2(1, 1))
                     let top0 = SnowVertex(position: SIMD2(x0, y0 - h0), material: SIMD2(1, 1))
                     let top1 = SnowVertex(position: SIMD2(x1, y1 - h1), material: SIMD2(1, 1))
                     quad(bottom0, bottom1, top0, top1)
@@ -30,6 +33,10 @@ extension SnowSimulation {
                          SnowVertex(position: top0.position - SIMD2(0, 0.8), material: SIMD2(1, 0)),
                          SnowVertex(position: top1.position - SIMD2(0, 0.8), material: SIMD2(1, 0)))
                 }
+            }
+            if surface.id == DesktopSceneBuilder.groundID {
+                floorMeshRange = start..<mesh.count
+                floorDepth = mesh.count > start ? (drift.heights.max() ?? 0) : 0
             }
             if surface.isElevated, mesh.count > start {
                 if let previous = elevatedMeshRanges.last, previous.upperBound == start {

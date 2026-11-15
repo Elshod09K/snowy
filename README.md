@@ -6,19 +6,39 @@ Sweep a pile with your pointer. Pick up a shovel. Make a little mess.
 
 ![An illustrated Snowy desktop with snow resting on overlapping windows and a bottom Dock](docs/snowy.svg)
 
+## This fork
+
+This is a fork of [Snowy](https://github.com/soloiaros/snowy-mac) by Yaroslav Solovev (MIT). It changes the Mac app; the Windows app and the website in this repository are the original's, untouched.
+
+What it adds:
+
+- **Snow that builds up the real way.** Piles grow only where flakes land. They hold their shape up to the angle of repose (about 38°) and slide when steeper, and strong wind carries surface snow along.
+- **Snow on the desktop floor, with no depth limit.** Half the flakes fall behind your windows and land on the floor. Leave it running and the drift keeps rising.
+- **Heavy snowfall.** A storm setting with far more flakes, faster fall and swinging gusts.
+- **A shovel that digs.** In deep floor snow the shovel cuts a pit and banks the snow beside it; lift it away and the walls slump back in.
+- **Snowballs and snowmen.** Choose **Cursor Tool → Snowball**, hold **⌥ Option** and move through settled snow to roll a ball. Release Option to drop or throw it. Stack three, biggest at the bottom, and the top one gets a face.
+- **Your own falling picture.** **Falling Item → Picture…** makes any image fall and spin in place of snowflakes.
+- **Decorations stand in the snow.** Floor snow runs behind trees, houses and snowmen, with a thin lip in front of them.
+
+No clicks are intercepted; the app only reads the pointer position and the Option key.
+
 ## Get it
 
-Download the latest [Apple Silicon DMG](https://github.com/soloiaros/snowy-mac/releases/latest/download/Snowy-macOS-arm64.dmg), open it, and drag **Snowy.app** onto **Applications**. Eject the disk image, then open Snowy from Applications. On a fresh setup, three quick pages show how to sweep snow, adjust wind, and find the menu-bar controls. Skip or close the walkthrough at any time; it won’t reopen on later launches.
+Download [Snowy-macOS-arm64.zip](https://github.com/Elshod09K/snowy/releases/latest/download/Snowy-macOS-arm64.zip), unzip it, and drag **Snowy.app** into **Applications**. It needs an **Apple Silicon Mac with macOS 14 or later**.
 
-Requires **macOS 14 or later**. The current download is for Apple Silicon. Intel Macs can build from source. The 0.10.0 beta is signed locally and can trigger Gatekeeper’s malware-verification warning. If macOS blocks the copy you downloaded here, go to **System Settings → Privacy & Security → Open Anyway** after trying to open it.
+The app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or run this once in Terminal:
 
-When a compatible release is available, **Update** appears in blue near the bottom of the snowflake menu. Click it to download, install, and reopen Snowy. To upgrade from 0.9.1 or earlier, quit Snowy and replace it in Applications using the DMG once.
+```sh
+xattr -dr com.apple.quarantine /Applications/Snowy.app
+```
+
+A snowflake appears in the menu bar. This build does not update itself; download a newer zip from the [releases page](https://github.com/Elshod09K/snowy/releases) when there is one.
 
 ## Let it snow
 
 Click the snowflake in your menu bar to make yourself comfortable:
 
-- Choose **Light**, **Steady**, or **Flurry**.
+- Choose **Light**, **Steady**, **Flurry**, or **Heavy**.
 - Brush snow away with the **Glove**, or choose **Shovel** for a proper clear-out.
 - Open **Wind…** and stretch or rotate the arrow to change its strength and direction.
 - **Pause** the weather or **Clear Settled Snow** whenever you like.
@@ -31,22 +51,22 @@ The desktop stays clickable. Snowy reads public window bounds for snow and widge
 
 ## Build it yourself
 
-You’ll need **Xcode 16 or later**, its Metal toolchain, and a Mac.
+With only Apple's Command Line Tools (`xcode-select --install`), no Xcode needed:
 
 ```sh
-git clone https://github.com/soloiaros/snowy-mac.git
-cd snowy-mac
-./scripts/build-app.sh
+git clone https://github.com/Elshod09K/snowy.git
+cd snowy
+./scripts/build-local.sh
 open build/Snowy.app
 ```
 
-The build script compiles the app and shaders, adds a local signature, and leaves the app in `build/`. It does not launch or install anything. If Xcode reports a missing Metal toolchain, install it from Xcode’s component settings first.
+The script compiles the app, adds a local signature, and leaves `Snowy.app` and a zip of it in `build/`. The shader is shipped as source and compiled at launch. With Xcode 16 or later and its Metal toolchain, the original `./scripts/build-app.sh` also works.
 
-## Windows 11 beta
+## Windows 11 beta (original Snowy)
 
 Choose [Windows Beta](https://snowy.aauburn.com/#download-windows) for x64 or ARM64. Open the setup file and follow the installer. Snowy lives in the system tray near the clock. The beta is unsigned, so Windows SmartScreen may warn or block it. [Windows build and update instructions](windows/README.md)
 
-## A desktop in your browser
+## A desktop in your browser (original Snowy)
 
 The [website](https://snowy.aauburn.com) has its own movable windows, a bottom Dock, and snow you can push around. There may also be someone thawing out for December. All downloads are pay what you want, including $0. Optional support uses [Polar hosted checkout](website/docs/payments.md).
 
@@ -62,7 +82,7 @@ Open the address printed by the server. To make the static site, run `npm --pref
 
 Window corners and some Dock bounds are estimates because macOS doesn’t expose every visible outline. Custom window shapes and system updates can need adjustments. The app has bounded simulation and rendering budgets, respects Low Power Mode and Reduced Motion, and pauses for sleep or fullscreen content. These are design choices, not a battery-life claim.
 
-If something behaves oddly, [open an issue](https://github.com/soloiaros/snowy-mac/issues) with your macOS version, screen setup, Dock position, and steps to reproduce it.
+If something behaves oddly, [open an issue](https://github.com/Elshod09K/snowy/issues) with your macOS version, screen setup, Dock position, and steps to reproduce it.
 
 ## Contributing
 
@@ -79,4 +99,4 @@ The tests run headlessly. They don’t open the app, inspect your desktop, or ru
 
 The readable, personal repository style was inspired by [Window Sweaters](https://github.com/saragordic/window-sweaters). Snowy has its own implementation and artwork; it does not include Window Sweaters or JankyBorders code.
 
-Code and original artwork use the [MIT license](LICENSE). The user-provided sound clip is excluded from that license.
+Snowy is by Yaroslav Solovev; this fork's changes are by Elshod. Code and original artwork use the [MIT license](LICENSE). The user-provided sound clip is excluded from that license.

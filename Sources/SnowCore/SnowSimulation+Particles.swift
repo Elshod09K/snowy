@@ -2,11 +2,20 @@ import Foundation
 
 /// Decorative snowfall and continuous contacts with bodies and accumulated terrain.
 extension SnowSimulation {
+    static let flakePacking: Float = 1.5
+    /// Storm wind breaks flakes into fine fragments that pack far more tightly where they land.
+    static let stormPacking: Float = 0.25
+
     func newFlake(scattered: Bool) -> SnowParticle {
         let depth = random.unit()
         let radius = 0.65 + depth * depth * 1.85
         var position = SIMD2(random.value(radius, max(radius, size.x - radius)), Float(-5))
-        if scattered {
+        // Half the snowfall is in front and lands on windows; half is behind them and keeps
+        // falling to the desktop, reappearing below each window it passes.
+        let background = random.unit() < 0.5
+        if scattered, background {
+            position.y = random.value(0, size.y)
+        } else if scattered {
             // Density changes must not seed snow inside windows and eject it in an artificial burst.
             for _ in 0..<4 {
                 let candidate = SIMD2(random.value(radius, max(radius, size.x - radius)), random.value(0, size.y))
@@ -16,13 +25,17 @@ extension SnowSimulation {
                 if !occupied { position = candidate; break }
             }
         }
-        return SnowParticle(
+        var flake = SnowParticle(
             position: position,
             velocity: SIMD2(random.value(-7, 7), 20 + depth * 43),
             radius: radius,
             opacity: 0.28 + depth * 0.6,
-            phase: random.value(0, .pi * 2), remainingLife: 100, mass: radius * radius * 0.45
+            phase: random.value(0, .pi * 2), remainingLife: 100,
+            // The snow a flake leaves behind: its own area, loosely packed.
+            mass: .pi * radius * radius * Self.flakePacking
         )
+        flake.isBackground = background
+        return flake
     }
 
 
@@ -43,11 +56,12 @@ extension SnowSimulation {
         for _ in 0..<3 {
             let start = particle.position
             let end = start + particle.velocity * remaining
-            var nearest = surfaceHit(from: start, to: end, radius: particle.radius)
+            var nearest = surfaceHit(from: start, to: end, radius: particle.radius,
+                                     floorOnly: particle.isBackground)
             let halfWidth = particle.radius
             let first = bucket(at: min(start.x, end.x) - halfWidth)
             let last = max(first, bucket(at: max(start.x, end.x) + halfWidth))
-            for column in first...last {
+            for column in first...last where !particle.isBackground {
                 for index in bodyBuckets[column] {
                     if let hit = ParticleCollision.hit(from: start, to: end, radius: particle.radius,
                                                        rectangle: bodies[index].bounds, cornerRadius: bodies[index].cornerRadius,
@@ -57,8 +71,9 @@ extension SnowSimulation {
                     }
                 }
             }
-            // Screen sides are physical boundaries for transported snow as well.
-            for side in 0..<2 {
+            // Screen sides are physical boundaries for transported snow. Falling flakes pass
+            // through and re-enter on the opposite side, so wind never leaves an edge bare.
+            for side in 0..<(recycleOnContact ? 0 : 2) {
                 let boundary = side == 0 ? halfWidth : size.x - halfWidth
                 let normal = SIMD2<Float>(side == 0 ? 1 : -1, 0)
                 let dx = end.x - start.x
@@ -72,8 +87,11 @@ extension SnowSimulation {
             guard let hit = nearest else { particle.position = end; return false }
             particle.position = hit.position + hit.normal * 0.05
             if let index = hit.drift {
-                particle.mass = drifts[index].depositMass(at: hit.position.x - drifts[index].surface.x,
-                                                        mass: particle.mass, snowfall: recycleOnContact)
+                let localX = hit.position.x - drifts[index].surface.x
+                particle.mass = recycleOnContact
+                    ? drifts[index].landFlake(at: localX, mass: particle.mass * (snowfall.isStorm ? Self.stormPacking : 1),
+                                             spread: max(4, particle.radius * 3))
+                    : drifts[index].depositMass(at: localX, mass: particle.mass)
                 meshDirty = true
                 if particle.mass <= 0.0001 { return true }
                 // A full patch spills sideways; it does not silently destroy carried mass.
@@ -94,7 +112,7 @@ extension SnowSimulation {
 
 
     private func surfaceHit(from start: SIMD2<Float>, to end: SIMD2<Float>, radius: Float,
-                            allowEmbedded: Bool = false) -> ParticleHit? {
+                            allowEmbedded: Bool = false, floorOnly: Bool = false) -> ParticleHit? {
         let delta = end - start
         var nearest: ParticleHit?
         let first = bucket(at: min(start.x, end.x))
@@ -102,6 +120,7 @@ extension SnowSimulation {
         for column in first...last {
             for index in buckets[column] {
                 let drift = drifts[index]
+                if floorOnly, drift.surface.id != DesktopSceneBuilder.groundID { continue }
                 if allowEmbedded, end.y >= start.y {
                     let local = start.x - drift.surface.x
                     if local >= 0, local <= drift.surface.width, drift.surface.isExposed(at: local) {
@@ -122,7 +141,7 @@ extension SnowSimulation {
                 let left = max(0, min(start.x, end.x) - drift.surface.x)
                 let right = min(drift.surface.width, max(start.x, end.x) - drift.surface.x)
                 guard right >= left,
-                      max(start.y, end.y) + radius >= drift.surface.y - 30,
+                      max(start.y, end.y) + radius >= drift.surface.y - drift.depthLimit - 12,
                       min(start.y, end.y) + radius <= drift.surface.y + drift.surface.drop + 0.01 else { continue }
                 let begin = max(0, min(drift.heights.count - 2, Int(left / drift.spacing)))
                 let finish = max(begin, min(drift.heights.count - 2, Int(right / drift.spacing)))

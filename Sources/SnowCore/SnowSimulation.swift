@@ -10,6 +10,9 @@ public final class SnowSimulation {
     public internal(set) var mesh: [SnowVertex] = []
     public internal(set) var elevatedMeshRanges: [Range<Int>] = []
     public internal(set) var meshRevision: UInt64 = 0
+    /// The desktop floor's snow within `mesh`, and how deep it currently is at its deepest.
+    public internal(set) var floorMeshRange: Range<Int> = 0..<0
+    public internal(set) var floorDepth: Float = 0
     public var snowfall: Snowfall = .steady
     public var reducedMotion = false
     public var particleScale: Float = 1
@@ -17,6 +20,15 @@ public final class SnowSimulation {
         didSet { if wind != oldValue { cornerWindDirty = true } }
     }
     public var tool: SnowTool = .glove
+    /// Off by default: wind tilts the snowfall but never leaves a bare strip beside a window.
+    public var windSweepsCorners = false {
+        didSet { if windSweepsCorners != oldValue { cornerWindDirty = true } }
+    }
+    /// True while the grab key is held; with the Snowball tool it rolls, carries and throws.
+    public var grab = false
+    public internal(set) var snowballs: [Snowball] = []
+    public internal(set) var ballInstances: [BallInstance] = []
+    var ballState = SnowballState()
 
     // Shared only by SnowCore implementation extensions; none of this state is public.
     var random: RandomSource
@@ -68,7 +80,7 @@ public final class SnowSimulation {
         random = RandomSource(seed: seed)
         buckets = Array(repeating: [], count: max(1, Int(ceil(width / bucketWidth))))
         bodyBuckets = Array(repeating: [], count: buckets.count)
-        flakes.reserveCapacity(budget.flakes)
+        flakes.reserveCapacity(budget.flakeCapacity)
         mesh.reserveCapacity(budget.maximumSnowVertices)
         elevatedMeshRanges.reserveCapacity(budget.surfaces)
         supportTransfers.reserveCapacity(budget.cells)
@@ -84,6 +96,7 @@ public final class SnowSimulation {
     public func clear() {
         for drift in drifts { drift.clear() }
         looseSnow.clear()
+        clearSnowballs()
         supportTransfers.removeAll(keepingCapacity: true)
         snowReleases.removeAll(keepingCapacity: true)
         carriedContacts.removeAll(keepingCapacity: true)
@@ -127,10 +140,11 @@ public final class SnowSimulation {
         elapsed += dt
         geometryAge += dt
         settleAge += dt
+        if tool != .shovel || cursor == nil { for drift in drifts { drift.clearCeiling() } }
         if let cursor, cursor.x.isFinite, cursor.y.isFinite {
             if tool == .shovel {
                 sweep(from: rawDT < 0.2 ? (previousCursor ?? cursor) : cursor, to: cursor, dt: dt)
-            } else if rawDT < 0.2, let previousCursor {
+            } else if tool == .glove, rawDT < 0.2, let previousCursor {
                 let delta = cursor - previousCursor
                 if delta.x * delta.x + delta.y * delta.y > 0.25 {
                     sweep(from: previousCursor, to: cursor, dt: dt)
@@ -139,24 +153,31 @@ public final class SnowSimulation {
             previousCursor = cursor
         } else { previousCursor = nil }
 
-        for drift in drifts { drift.accumulate(dt: dt, intensity: snowfall.density) }
+        stepSnowballs(dt: dt, cursor: cursor)
+        // Piles grow only from flakes that land. With Reduce Motion there are no flakes to
+        // watch, so the caps fill in quietly instead.
+        if reducedMotion { for drift in drifts { drift.accumulate(dt: dt, intensity: snowfall.density) } }
         if settleAge >= 0.1 {
-            for drift in drifts { drift.settle() }
+            for drift in drifts { drift.settle(windX: wind.velocity.x) }
             settleAge = 0
             meshDirty = true
         }
-        let desired = reducedMotion ? 0 : min(budget.flakes,
-            Int(Float(budget.flakes) * min(1, snowfall.density / Snowfall.flurry.density) * max(0, min(1, particleScale))))
+        let desired = reducedMotion ? 0 : min(budget.flakeCapacity,
+            Int(Float(budget.flakes) * snowfall.flakeScale * max(0, min(1, particleScale))))
         if flakes.count > desired { flakes.removeLast(flakes.count - desired) }
         while flakes.count < desired { flakes.append(newFlake(scattered: true)) }
 
-        let wind = sin(elapsed * 0.23) * 7 + sin(elapsed * 0.071) * 5
+        let storm = snowfall.isStorm
+        // Storm gusts swing slowly from side to side on top of the usual gentle sway.
+        let wind = (sin(elapsed * 0.23) * 7 + sin(elapsed * 0.071) * 5) * (storm ? 3 : 1)
+            + (storm ? sin(elapsed * 0.31) * 110 + sin(elapsed * 0.83) * 45 : 0)
+        let plunge: Float = storm ? 210 : 0
         for i in flakes.indices {
             var particle = flakes[i]
             particle.phase += dt * 0.8
             if particle.phase > .pi * 2 { particle.phase -= .pi * 2 }
-            let gust = SIMD2(wind + sin(particle.phase) * 9 + self.wind.velocity.x,
-                             self.wind.velocity.y * 0.35)
+            let gust = SIMD2(wind + sin(particle.phase) * (storm ? 22 : 9) + self.wind.velocity.x,
+                             self.wind.velocity.y * 0.35 + plunge)
             particle.velocity += gust
             let deposited = advanceParticle(&particle, dt: dt, recycleOnContact: true)
             particle.velocity -= gust

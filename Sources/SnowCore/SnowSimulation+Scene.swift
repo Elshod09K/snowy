@@ -39,7 +39,7 @@ extension SnowSimulation {
             pushSupportedSnow(with: motion)
         }
         // Ambient flakes recycle; accumulated snow follows the opening/motion distinction above.
-        for i in flakes.indices {
+        for i in flakes.indices where !flakes[i].isBackground {
             if bodyBuckets[bucket(at: flakes[i].position.x)].contains(where: { bodies[$0].contains(flakes[i].position) }) {
                 flakes[i] = newFlake(scattered: false)
             }
@@ -116,7 +116,7 @@ extension SnowSimulation {
                 // The initial dusting is incoming snowfall too. Use the incoming scene's
                 // walls, without clearing any existing snow when wind changes later.
                 let effects = WindCorners.effects(for: surface, cellCount: count,
-                                                  bodies: windBodies, wind: wind.velocity)
+                                                  bodies: windBodies, wind: windSweepsCorners ? wind.velocity : .zero)
                 drift = SnowDrift(surface: surface, cellCount: count, windEffects: effects)
             }
             next.append(drift)
@@ -177,7 +177,7 @@ extension SnowSimulation {
             && (!drift.surface.isElevated || motion.new.isElevated) {
             let swept = motion.old.bounds.union(motion.new.bounds).insetBy(dx: -CGFloat(padding), dy: -CGFloat(padding))
             guard swept.maxX >= CGFloat(drift.surface.x), swept.minX <= CGFloat(drift.surface.x + drift.surface.width),
-                  swept.maxY >= CGFloat(drift.surface.y - 32),
+                  swept.maxY >= CGFloat(drift.surface.y - drift.depthLimit - 14),
                   swept.minY <= CGFloat(drift.surface.y + drift.surface.drop) else { continue }
             for i in drift.heights.indices where drift.heights[i] > 0 {
                 let original = drift.heights[i]
@@ -206,7 +206,7 @@ extension SnowSimulation {
         cornerWindDirty = false
         for drift in drifts {
             let effects = WindCorners.effects(for: drift.surface, cellCount: drift.heights.count,
-                                              bodies: bodies, wind: wind.velocity)
+                                              bodies: bodies, wind: windSweepsCorners ? wind.velocity : .zero)
             drift.applyCornerWind(effects)
         }
     }

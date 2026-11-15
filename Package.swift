@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "Snowy",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "Snowy", targets: ["Snowy"])],
+    products: [.executable(name: "Snowy", targets: ["Snowy"]), .library(name: "SnowCore", targets: ["SnowCore"])],
     dependencies: [
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
     ],

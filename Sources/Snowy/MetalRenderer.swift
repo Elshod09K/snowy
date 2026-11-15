@@ -8,6 +8,10 @@ final class MetalContext {
     let queue: MTLCommandQueue
     let driftPipeline: MTLRenderPipelineState
     let flakePipeline: MTLRenderPipelineState
+    let ballPipeline: MTLRenderPipelineState
+    let spritePipeline: MTLRenderPipelineState
+    /// When set, this picture falls and spins in place of snowflakes.
+    var spriteTexture: MTLTexture?
 
     init() throws {
         // Avoid waking a discrete GPU just to draw desktop decoration.
@@ -21,8 +25,9 @@ final class MetalContext {
         if let url = Bundle.main.url(forResource: "Snow", withExtension: "metallib") {
             library = try device.makeLibrary(URL: url)
         } else {
-            // `swift run` development fallback; packaged apps ship a precompiled library.
-            guard let url = Bundle.module.url(forResource: "Snow", withExtension: "metal") else {
+            // Without Xcode's Metal toolchain the shader source ships instead and compiles at launch.
+            guard let url = Bundle.main.url(forResource: "Snow", withExtension: "metal")
+                    ?? Bundle.module.url(forResource: "Snow", withExtension: "metal") else {
                 throw RendererError.missingShaders
             }
             library = try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
@@ -43,6 +48,8 @@ final class MetalContext {
         }
         driftPipeline = try pipeline(vertex: "driftVertex", fragment: "driftFragment")
         flakePipeline = try pipeline(vertex: "flakeVertex", fragment: "flakeFragment")
+        ballPipeline = try pipeline(vertex: "ballVertex", fragment: "ballFragment")
+        spritePipeline = try pipeline(vertex: "spriteVertex", fragment: "spriteFragment")
     }
 }
 
@@ -55,6 +62,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     let simulation: SnowSimulation
     let view: MTKView
     let spotlightOverlay: SpotlightOverlay
+    let floorLip: FloorLip
     var beforeFrame: ((TimeInterval, SIMD2<Float>?) -> Void)?
     var cursorPosition: (() -> SIMD2<Float>)?
     var onFailure: (() -> Void)?
@@ -74,6 +82,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private struct Slot {
         let particles: MTLBuffer
         let mesh: MTLBuffer
+        let balls: MTLBuffer
         var meshRevision: UInt64 = .max
     }
 
@@ -84,6 +93,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         simulation = SnowSimulation(size: SIMD2(Float(size.width), Float(size.height)), budget: budget, seed: seed)
         view = MTKView(frame: CGRect(origin: .zero, size: size), device: context.device)
         spotlightOverlay = SpotlightOverlay(device: context.device)
+        floorLip = FloorLip(device: context.device, width: size.width)
         super.init()
         view.isPaused = true
         view.enableSetNeedsDisplay = false
@@ -102,12 +112,15 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         view.delegate = self
         for _ in 0..<2 {
             guard let particles = context.device.makeBuffer(
-                length: max(16, budget.flakes * MemoryLayout<ParticleInstance>.stride),
+                length: max(16, budget.flakeCapacity * MemoryLayout<ParticleInstance>.stride),
                 options: .cpuCacheModeWriteCombined),
                   let mesh = context.device.makeBuffer(
                     length: max(16, budget.maximumSnowVertices * MemoryLayout<SnowVertex>.stride),
+                    options: .cpuCacheModeWriteCombined),
+                  let balls = context.device.makeBuffer(
+                    length: SnowSimulation.maximumBallInstances * MemoryLayout<BallInstance>.stride,
                     options: .cpuCacheModeWriteCombined) else { throw RendererError.allocationFailed }
-            slots.append(Slot(particles: particles, mesh: mesh))
+            slots.append(Slot(particles: particles, mesh: mesh, balls: balls))
         }
     }
 
@@ -186,14 +199,32 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
                 encoder.drawPrimitives(type: .triangle, vertexStart: start, vertexCount: simulation.mesh.count - start)
             }
         }
+        let ballCount = min(simulation.ballInstances.count, SnowSimulation.maximumBallInstances)
+        if ballCount > 0 {
+            simulation.ballInstances.withUnsafeBytes { bytes in
+                if let base = bytes.baseAddress {
+                    slot.balls.contents().copyMemory(from: base, byteCount: ballCount * MemoryLayout<BallInstance>.stride)
+                }
+            }
+            if slot.balls.storageMode == .managed {
+                slot.balls.didModifyRange(0..<(ballCount * MemoryLayout<BallInstance>.stride))
+            }
+            encoder.setRenderPipelineState(context.ballPipeline)
+            encoder.setVertexBuffer(slot.balls, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: ballCount)
+        }
         if count > 0 {
-            encoder.setRenderPipelineState(context.flakePipeline)
+            if let sprite = context.spriteTexture {
+                encoder.setRenderPipelineState(context.spritePipeline)
+                encoder.setFragmentTexture(sprite, index: 0)
+            } else { encoder.setRenderPipelineState(context.flakePipeline) }
             encoder.setVertexBuffer(slot.particles, offset: 0, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: count)
         }
         encoder.endEncoding()
         command.present(drawable)
         encodeSpotlight(command: command, mesh: slot.mesh, uniforms: uniforms)
+        encodeFloor(command: command, mesh: slot.mesh, uniforms: uniforms)
         let semaphore = inFlight
         command.addCompletedHandler { [weak self] completed in
             semaphore.signal()
@@ -204,6 +235,32 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         submitted = true
         slotIndex = (slotIndex + 1) % slots.count
         command.commit()
+    }
+
+    /// The floor's snow again, squashed towards the floor, in front of the decorations.
+    private func encodeFloor(command: MTLCommandBuffer, mesh: MTLBuffer, uniforms: FrameUniforms) {
+        floorLip.setSnowDepth(CGFloat(simulation.floorDepth))
+        let range = simulation.floorMeshRange
+        guard floorLip.isActive, !range.isEmpty, range.upperBound <= simulation.mesh.count else { return }
+        let foreground = floorLip.view
+        let strip = floorLip.stripHeight
+        floorLip.renderFrame { [self] pass, drawable in
+            guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
+            // Same global-coordinate mesh; a viewport squashed about the floor line draws the
+            // drift at a fraction of its depth, so props stand in the snow, not behind it.
+            let scaleY = foreground.drawableSize.height / strip
+            let height = CGFloat(simulation.size.y) * FloorLip.fraction * scaleY
+            encoder.setViewport(MTLViewport(originX: 0, originY: Double(foreground.drawableSize.height - height),
+                                            width: Double(foreground.drawableSize.width), height: Double(height),
+                                            znear: 0, zfar: 1))
+            var frame = uniforms
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
+            encoder.setRenderPipelineState(context.driftPipeline)
+            encoder.setVertexBuffer(mesh, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: range.lowerBound, vertexCount: range.count)
+            encoder.endEncoding()
+            command.present(drawable)
+        }
     }
 
     private func encodeSpotlight(command: MTLCommandBuffer, mesh: MTLBuffer, uniforms: FrameUniforms) {

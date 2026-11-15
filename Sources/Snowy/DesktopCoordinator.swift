@@ -86,8 +86,30 @@ final class DesktopCoordinator {
         }
     }
 
+    var hasFallingPicture: Bool { context.spriteTexture != nil }
+
+    /// Replaces the falling snowflakes with a picture. Returns false if it cannot be read.
+    func setFallingPicture(from url: URL) -> Bool {
+        guard let image = FallingItem.thumbnail(at: url),
+              let texture = FallingItem.texture(from: image, device: context.device, queue: context.queue)
+        else { return false }
+        context.spriteTexture = texture
+        UserDefaults.standard.set(FallingItem.save(image), forKey: "fallingPicture")
+        return true
+    }
+
+    func clearFallingPicture() {
+        context.spriteTexture = nil
+        UserDefaults.standard.set(false, forKey: "fallingPicture")
+        FallingItem.removeStored()
+    }
+
     init() throws {
         context = try MetalContext()
+        if UserDefaults.standard.bool(forKey: "fallingPicture"), let url = FallingItem.storedURL,
+           let image = FallingItem.thumbnail(at: url) {
+            context.spriteTexture = FallingItem.texture(from: image, device: context.device, queue: context.queue)
+        }
         paused = UserDefaults.standard.bool(forKey: "paused")
         snowfall = Snowfall(rawValue: UserDefaults.standard.string(forKey: "snowfall") ?? "") ?? .steady
         wind = WindSettings(vector: SIMD2(UserDefaults.standard.float(forKey: "windX"),
@@ -269,6 +291,8 @@ final class DesktopCoordinator {
                 // Like desktop windows, opaque sprite pixels cover snow behind
                 // them while leaving their transparent outline and tops visible.
                 content.addSubview(decorations.view)
+                // A thin lip of the floor's snow lies in front of the props standing in it.
+                content.addSubview(renderer.floorLip.view)
                 content.addSubview(lights.view)
                 panel.contentView = content
                 panel.setFrame(frame, display: false)
@@ -283,6 +307,7 @@ final class DesktopCoordinator {
                 renderer.beforeFrame = { [weak self, weak display] now, cursor in
                     guard let self else { return }
                     let down = NSEvent.pressedMouseButtons != 0
+                    display?.renderer.simulation.grab = !down && NSEvent.modifierFlags.contains(.option)
                     if down || self.draggingWindow { self.refreshMetadata(dragging: down) }
                     self.draggingWindow = down
                     guard let display, let snapshot = display.snapshot else { return }
@@ -376,6 +401,7 @@ final class DesktopCoordinator {
             // Use explicit scene/lifecycle gates; that bounding-box signal is not reliable here.
             display.renderer.apply(policy: policy, scale: scale, paused: !showSnow)
             display.renderer.spotlightOverlay.apply(show: showSnow, scale: scale)
+            display.renderer.floorLip.apply(show: showSnow && !display.decorations.isEmpty, scale: scale)
         }
         if desktopAvailable && (running || editorVisible || followsObjects) && !displays.isEmpty {
             if metadataTimer == nil {

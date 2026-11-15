@@ -269,7 +269,9 @@ final class DesktopDecorations {
         }
         bodies.append(contentsOf: decorations)
 
-        for index in surfaces.indices where surfaces[index].id == DesktopSceneBuilder.groundID || surfaces[index].isDock {
+        // Floor snow runs unbroken behind the props, and a thin lip of it is drawn in front
+        // of them, so only the Dock's cap is parted around a prop.
+        for index in surfaces.indices where surfaces[index].isDock {
             let surface = surfaces[index]
             for body in decorations where body.bounds.minY < CGFloat(surface.y) {
                 let span = Span(Float(body.bounds.minX) - surface.x, Float(body.bounds.maxX) - surface.x)

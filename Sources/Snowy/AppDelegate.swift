@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
     private var weatherItems: [NSMenuItem] = []
     private var windPopover: NSPopover?
     private var toolItems: [NSMenuItem] = []
+    private var fallingItems: [NSMenuItem] = []
     private var welcomeWindow: WelcomeWindowController?
     private var snowyWindow: SnowyWindowController?
     private let decorationSettings = DecorationSettings()
@@ -111,7 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         let tool = NSMenuItem(title: "Cursor Tool", action: nil, keyEquivalent: "")
         let tools = NSMenu(title: "Cursor Tool")
         tools.autoenablesItems = false
-        for (index, name) in ["Glove", "Shovel"].enumerated() {
+        for (index, name) in SnowTool.allCases.map(\.rawValue).enumerated() {
             let option = NSMenuItem(title: name, action: #selector(selectTool(_:)), keyEquivalent: "")
             option.tag = index
             option.target = self
@@ -128,6 +129,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
             weatherItems.append(option)
             menu.addItem(option)
         }
+        let falling = NSMenuItem(title: "Falling Item", action: nil, keyEquivalent: "")
+        let fallingMenu = NSMenu(title: "Falling Item")
+        fallingMenu.autoenablesItems = false
+        for (title, action) in [("Snowflakes", #selector(useSnowflakes)), ("Picture…", #selector(chooseFallingPicture))] {
+            let option = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            option.target = self
+            fallingMenu.addItem(option)
+            fallingItems.append(option)
+        }
+        falling.submenu = fallingMenu
+        menu.addItem(falling)
         let wind = NSMenuItem(title: "Wind…", action: #selector(showWind), keyEquivalent: "w")
         wind.target = self
         menu.addItem(wind)
@@ -200,12 +212,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         else if coordinator.paused { stateItem.title = "Snow is paused" }
         else if coordinator.policy.reducedMotion { stateItem.title = "Quiet drifts · Reduce Motion" }
         else if coordinator.policy.particleScale < 1 { stateItem.title = "Gentle snowfall · saving energy" }
+        else if coordinator.tool == .snowball { stateItem.title = "Hold ⌥ Option and roll through snow to make a snowball" }
         else { stateItem.title = "Brush a snowy edge to sweep it away" }
         for (index, item) in weatherItems.enumerated() {
             item.state = Snowfall.allCases[index] == coordinator.snowfall ? .on : .off
         }
+        for (index, item) in fallingItems.enumerated() {
+            item.state = (index == 1) == coordinator.hasFallingPicture ? .on : .off
+        }
         for (index, item) in toolItems.enumerated() {
-            item.state = (index == 1 ? coordinator.tool == .shovel : coordinator.tool == .glove) ? .on : .off
+            item.state = SnowTool.allCases[index] == coordinator.tool ? .on : .off
         }
     }
 
@@ -237,8 +253,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         windPopover = nil
     }
 
+    @objc private func useSnowflakes() {
+        coordinator?.clearFallingPicture()
+        updateMenu()
+    }
+
+    @objc private func chooseFallingPicture() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a picture to fall from the sky"
+        panel.message = "A picture with a transparent background (PNG) looks best."
+        panel.allowedContentTypes = FallingItem.importTypes
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if coordinator?.setFallingPicture(from: url) != true {
+            let alert = NSAlert()
+            alert.messageText = "That picture could not be used"
+            alert.informativeText = "Choose a PNG, JPEG, HEIC, TIFF, WebP or GIF image under 64 MB."
+            alert.runModal()
+        }
+        updateMenu()
+    }
+
     @objc private func selectTool(_ sender: NSMenuItem) {
-        coordinator?.tool = sender.tag == 1 ? .shovel : .glove
+        coordinator?.tool = SnowTool.allCases.indices.contains(sender.tag) ? SnowTool.allCases[sender.tag] : .glove
     }
     @objc private func setSnowfall(_ sender: NSMenuItem) {
         guard Snowfall.allCases.indices.contains(sender.tag) else { return }
