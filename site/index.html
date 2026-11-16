@@ -7,7 +7,9 @@
 <meta name="description" content="A free Mac app that lets snow fall and pile up on your desktop, windows and Dock. Dig it, roll snowballs, build a snowman.">
 <meta property="og:title" content="Snowy — snow for your Mac desktop">
 <meta property="og:description" content="Snow that falls and piles up on your desktop, windows and Dock. Free and open source.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9D%84%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:image" content="https://snowy.elshod.xyz/icon.png">
 <style>
   :root {
     --night: #0b1626; --dusk: #16304f; --ink: #eef4fb; --soft: #a9bcd3;
@@ -22,6 +24,8 @@
   }
   canvas#sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
   main { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 72px 20px 220px; }
+  .logo { display: block; margin: 0 0 22px -9px; }
+  pre { margin: 0 0 14px; padding: 14px 16px; overflow-x: auto; background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: 12px; font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
   h1 { font-size: clamp(44px, 9vw, 76px); line-height: 1.02; letter-spacing: -.03em; margin: 0 0 18px; font-weight: 700; }
   h2 { font-size: 22px; letter-spacing: -.01em; margin: 56px 0 14px; }
   p { margin: 0 0 14px; }
@@ -51,6 +55,7 @@
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <main>
+  <img class="logo" src="icon.png" width="96" height="96" alt="Snowy app icon">
   <h1>Snow for your Mac desktop.</h1>
   <p class="lead">Snowy lets real-looking snow fall on your desktop. It piles up on your windows, the Dock and the floor of the screen, and you can dig it, roll it and build a snowman.</p>
   <div class="actions">
@@ -69,15 +74,20 @@
     <li><b>Your own falling picture</b><span>Make any image fall and spin in place of snowflakes.</span></li>
   </ul>
 
-  <h2>First launch</h2>
-  <p>The app is not notarized by Apple, so macOS blocks it the first time.</p>
-  <ol>
-    <li>Unzip the download and drag <b>Snowy.app</b> into <b>Applications</b>.</li>
-    <li>Try to open it once. macOS will refuse.</li>
-    <li>Open <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</li>
-  </ol>
-  <p class="note">Or run this once in Terminal: <code>xattr -dr com.apple.quarantine /Applications/Snowy.app</code></p>
+  <h2>Install</h2>
+  <p><b>The easy way.</b> Open Terminal, paste this line and press Return. Snowy installs and opens with no warning from macOS.</p>
+  <pre>curl -fsSL https://snowy.elshod.xyz/install.sh | bash</pre>
+  <p class="note">The <a href="install.sh">script</a> is short and readable. It downloads the app from GitHub, checks it against its published checksum and its signature, and copies it into Applications.</p>
+  <p><b>Or by hand.</b> Download the zip, drag <b>Snowy.app</b> into <b>Applications</b> and open it. macOS will block it the first time, because the app is not notarized by Apple. Open <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</p>
   <p>A snowflake appears in the menu bar. Everything is in that menu. Your desktop stays clickable the whole time.</p>
+
+  <h2>Is it safe?</h2>
+  <ul class="features">
+    <li><b>Open source</b><span>Every line is on GitHub, and you can build the app yourself with one script.</span></li>
+    <li><b>Checked download</b><span>Each release publishes a SHA-256 checksum, and the installer refuses a file that does not match.</span></li>
+    <li><b>Hardened</b><span>The app runs with the macOS hardened runtime, which blocks other software from injecting code into it.</span></li>
+    <li><b>Asks for nothing</b><span>No account, no admin password, no tracking, and no clicks or keystrokes are read.</span></li>
+  </ul>
 
   <footer>
     Made by Elshod. Built on <a href="https://github.com/soloiaros/snowy-mac">Snowy</a> by Yaroslav Solovev, MIT licence.

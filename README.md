@@ -24,15 +24,26 @@ No clicks are intercepted; the app only reads the pointer position and the Optio
 
 ## Get it
 
-Download [Snowy-macOS-arm64.zip](https://github.com/Elshod09K/snowy/releases/latest/download/Snowy-macOS-arm64.zip), unzip it, and drag **Snowy.app** into **Applications**. It needs an **Apple Silicon Mac with macOS 14 or later**.
+It needs an **Apple Silicon Mac with macOS 14 or later**.
 
-The app is not notarized by Apple, so macOS blocks it the first time. Try to open it once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. Or run this once in Terminal:
+**The easy way.** Paste this into Terminal. Snowy installs and opens with no warning from macOS:
 
 ```sh
-xattr -dr com.apple.quarantine /Applications/Snowy.app
+curl -fsSL https://snowy.elshod.xyz/install.sh | bash
 ```
 
-A snowflake appears in the menu bar. This build does not update itself; download a newer zip from the [releases page](https://github.com/Elshod09K/snowy/releases) when there is one.
+The [script](site/install.sh) downloads the latest release, checks it against its published SHA-256 and its code signature, and copies it into Applications.
+
+**Or by hand.** Download [Snowy-macOS-arm64.zip](https://github.com/Elshod09K/snowy/releases/latest/download/Snowy-macOS-arm64.zip), unzip it, and drag **Snowy.app** into **Applications**. The app is not notarized by Apple, so macOS blocks it the first time: try to open it once, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+
+A snowflake appears in the menu bar. This build does not update itself; run the install line again, or download a newer zip from the [releases page](https://github.com/Elshod09K/snowy/releases).
+
+### Safety
+
+- The app is signed with the macOS **hardened runtime**, so other software cannot inject code into it or attach to it.
+- Every release carries a `.sha256` file. Check a download with `shasum -a 256 -c Snowy-macOS-arm64.zip.sha256`.
+- It is signed locally, not with an Apple Developer ID, and it is not notarized. That is why a browser download shows the warning.
+- It needs no account and no admin password. It reads the pointer position, the Option key and public window positions; it does not read clicks or keystrokes.
 
 ## Let it snow
 
