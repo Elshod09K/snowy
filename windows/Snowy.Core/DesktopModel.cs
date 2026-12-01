@@ -3,8 +3,8 @@ using System.Numerics;
 namespace Snowy.Core;
 
 public enum BodyKind { Window, Taskbar, Search, Decoration }
-public enum Snowfall { Light, Steady, Flurry }
-public enum SnowTool { Glove, Shovel }
+public enum Snowfall { Light, Steady, Flurry, Storm }
+public enum SnowTool { Glove, Shovel, Snowball }
 
 /// <summary>Desktop collision rectangle in monitor-local DIPs, with a rounded upper outline.</summary>
 public readonly record struct Body(
@@ -47,7 +47,13 @@ public readonly record struct Body(
     }
 }
 
-public readonly record struct Flake(Vector2 Position, float Radius, float Opacity);
+/// <summary>A falling flake. Background flakes pass behind windows and only land on the ground.</summary>
+public readonly record struct Flake(Vector2 Position, float Radius, float Opacity, bool Background = false);
+
+public enum BallPart { Snow, Coal, Carrot }
+
+/// <summary>One drawn piece of a snowball or snowman, in monitor-local DIPs.</summary>
+public readonly record struct BallSprite(Vector2 Position, float Radius, BallPart Part);
 
 /// <summary>A bounded uniform-grid sample of connected loose snow for contour rendering.</summary>
 public readonly record struct SnowCell(Vector2 Center, Vector2 Size, float Fill);

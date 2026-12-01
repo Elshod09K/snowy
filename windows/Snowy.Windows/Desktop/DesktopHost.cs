@@ -209,6 +209,10 @@ public sealed class DesktopHost : IDisposable
             }
             var pointer = LocalPointer(cursor, runtime.Screen);
             var wind = ClampWind(options.Wind);
+            // Hold Ctrl to roll a snowball (Alt would open app menus on Windows). Not while a
+            // mouse button is down, so Ctrl-clicks and drags in other apps never pick up snow.
+            runtime.Simulation.Grab = pointer is not null && options.Tool == SnowTool.Snowball &&
+                Win32.IsKeyDown(Win32.VkControl) && !Win32.IsKeyDown(Win32.VkLeftButton) && !Win32.IsKeyDown(Win32.VkRightButton);
             runtime.Simulation.Step(dt, options.Snowfall, wind, pointer, options.Tool, reduceMotion);
             runtime.SetFrame(dt, pointer, wind, options.Tool, reduceMotion);
             runtime.View.InvalidateVisual();
@@ -429,6 +433,72 @@ public sealed class DesktopHost : IDisposable
             canvas.DrawEllipse(FlakeBrushes[alpha], null, new Point(flake.Position.X, flake.Position.Y),
                 flake.Radius, flake.Radius);
         }
+
+        DrawBalls(canvas, simulation.Balls);
+    }
+
+    private static readonly Brush BallFill = CreateBallFill();
+    private static readonly Pen BallEdge = CreateFrozenPen(Color.FromArgb(70, 120, 150, 185), 1);
+    private static readonly Brush CoalFill = CreateFrozenBrush(Color.FromRgb(34, 34, 40));
+    private static readonly Brush CarrotFill = CreateFrozenBrush(Color.FromRgb(240, 128, 34));
+
+    /// <summary>Snowballs, then the snowman faces drawn over them.</summary>
+    private static void DrawBalls(DrawingContext canvas, IReadOnlyList<BallSprite> balls)
+    {
+        foreach (var ball in balls)
+        {
+            if (!float.IsFinite(ball.Position.X) || !float.IsFinite(ball.Position.Y) || !float.IsFinite(ball.Radius)) continue;
+            var center = new Point(ball.Position.X, ball.Position.Y);
+            switch (ball.Part)
+            {
+                case BallPart.Snow:
+                    canvas.DrawEllipse(BallFill, BallEdge, center, ball.Radius, ball.Radius);
+                    break;
+                case BallPart.Coal:
+                    canvas.DrawEllipse(CoalFill, null, center, ball.Radius, ball.Radius);
+                    break;
+                case BallPart.Carrot:
+                    // A short cone pointing sideways out of the face.
+                    var r = ball.Radius;
+                    var nose = new StreamGeometry();
+                    using (var path = nose.Open())
+                    {
+                        path.BeginFigure(new Point(center.X - r * 0.35, center.Y - r * 0.28), true, true);
+                        path.LineTo(new Point(center.X + r * 1.6, center.Y + r * 0.05), true, false);
+                        path.LineTo(new Point(center.X - r * 0.35, center.Y + r * 0.28), true, false);
+                    }
+                    nose.Freeze();
+                    canvas.DrawGeometry(CarrotFill, null, nose);
+                    break;
+            }
+        }
+    }
+
+    private static Brush CreateBallFill()
+    {
+        var brush = new RadialGradientBrush(Color.FromArgb(250, 255, 255, 255), Color.FromArgb(245, 206, 224, 242))
+        {
+            GradientOrigin = new Point(0.35, 0.3),
+            Center = new Point(0.45, 0.4),
+            RadiusX = 0.65,
+            RadiusY = 0.65
+        };
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Brush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Pen CreateFrozenPen(Color color, double thickness)
+    {
+        var pen = new Pen(CreateFrozenBrush(color), thickness);
+        pen.Freeze();
+        return pen;
     }
 
     private static float SafeHeight(float height) =>
@@ -1005,6 +1075,12 @@ public sealed class DesktopHost : IDisposable
 
     private static class Win32
     {
+        public const int VkLeftButton = 0x01;
+        public const int VkRightButton = 0x02;
+        public const int VkControl = 0x11;
+        public static bool IsKeyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+        [DllImport("user32.dll")]
+        internal static extern short GetAsyncKeyState(int key);
         public const int GwlExStyle = -20;
         public const long WsExTransparent = 0x00000020L;
         public const long WsExToolWindow = 0x00000080L;

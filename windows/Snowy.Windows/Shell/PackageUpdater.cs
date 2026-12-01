@@ -9,8 +9,8 @@ namespace Snowy.Windows.Shell;
 internal sealed class PackageUpdater
 {
     private static readonly Uri Feed = new("https://snowy.aauburn.com/windows/Snowy.appinstaller");
-    private static readonly Uri BetaFeed = new("https://snowy.aauburn.com/windows/update.json");
-    public static readonly Uri BetaDownload = new("https://snowy.aauburn.com/#download-windows");
+    private static readonly Uri BetaFeed = new("https://snowy.elshod.xyz/windows/update.json");
+    public static readonly Uri BetaDownload = new("https://snowy.elshod.xyz/#windows");
     private static readonly HttpClient BetaClient = new(new HttpClientHandler { AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(8),

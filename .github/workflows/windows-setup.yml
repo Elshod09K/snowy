@@ -136,3 +136,75 @@ jobs:
             throw 'Uninstall did not remove Snowy cleanly and preserve other files.'
           }
           Write-Host "Verified $env:SETUP_ARCHITECTURE setup, native app payload, reinstall, and uninstall."
+
+  run:
+    name: Run Snowy on Windows and capture the desktop
+    needs: build
+    timeout-minutes: 15
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Snowy-Setup-x64.exe*
+          path: ${{ runner.temp }}/snowy-run
+          merge-multiple: true
+      - name: Install, run a storm, roll a snowball and take screenshots
+        working-directory: ${{ runner.temp }}/snowy-run
+        run: |
+          $result = Start-Process -FilePath .\Snowy-Setup-x64.exe -ArgumentList '/S' -PassThru -Wait
+          if ($result.ExitCode -ne 0) { throw "Setup failed with exit code $($result.ExitCode)." }
+          # Start in a storm with the Snowball tool, and skip the first-run guide.
+          $data = Join-Path $env:LOCALAPPDATA 'Snowy'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          Set-Content -LiteralPath (Join-Path $data 'settings.json') -Value '{"Enabled":true,"SawWalkthrough":true,"Snowfall":3,"Tool":2,"WindX":0,"WindY":0}'
+          $app = Start-Process -FilePath (Join-Path $env:LOCALAPPDATA 'Programs\Snowy\Snowy.exe') -PassThru
+
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Native -Name Input -MemberDefinition @'
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+          '@
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bitmap.Save((Join-Path (Resolve-Path shots) "$name.png"))
+            $graphics.Dispose(); $bitmap.Dispose()
+          }
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Screen $($bounds.Width)x$($bounds.Height); work area $([System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea)"
+          [Native.Input]::SetCursorPos(10, 10) | Out-Null
+          Start-Sleep -Seconds 20; Shot '1-storm-20s'
+          Start-Sleep -Seconds 100; Shot '2-storm-2min'
+          if ($app.HasExited) { throw "Snowy exited during the storm (exit code $($app.ExitCode))." }
+
+          # Hold Ctrl and drag the pointer along the drift to roll a snowball, then lift and let go.
+          $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+          $y = $work.Bottom - 6
+          [Native.Input]::SetCursorPos(80, $y) | Out-Null
+          Start-Sleep -Milliseconds 200
+          [Native.Input]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)
+          for ($x = 80; $x -lt $bounds.Width - 200; $x += 6) { [Native.Input]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 16 }
+          Shot '3-rolling'
+          for ($lift = $y; $lift -gt $y - 220; $lift -= 8) { [Native.Input]::SetCursorPos($bounds.Width - 200, $lift) | Out-Null; Start-Sleep -Milliseconds 16 }
+          Start-Sleep -Milliseconds 600
+          [Native.Input]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+          [Native.Input]::SetCursorPos(10, 10) | Out-Null
+          Start-Sleep -Seconds 3; Shot '4-dropped-ball'
+
+          # A window in front of the drift, then closed again.
+          $notepad = Start-Process notepad -PassThru
+          Start-Sleep -Seconds 8; Shot '5-window'
+          Stop-Process -Id $notepad.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 4
+          if ($app.HasExited) { throw "Snowy exited during interaction (exit code $($app.ExitCode))." }
+          $process = Get-Process -Id $app.Id
+          Write-Host "Snowy is running: $([math]::Round($process.WorkingSet64 / 1MB)) MB, CPU $([math]::Round($process.TotalProcessorTime.TotalSeconds, 1)) s"
+          Stop-Process -Id $app.Id -Force
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-run-screenshots
+          path: ${{ runner.temp }}/snowy-run/shots

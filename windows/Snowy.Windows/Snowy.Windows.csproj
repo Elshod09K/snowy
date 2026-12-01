@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>Snowy</AssemblyName>
     <RootNamespace>Snowy.Windows</RootNamespace>
-    <Version>0.1.4</Version>
+    <Version>0.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/Snowy.ico</ApplicationIcon>
   </PropertyGroup>

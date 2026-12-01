@@ -80,6 +80,8 @@ public partial class App : Application
         var tools = new MenuItem { Header = "Cursor Tool" };
         var toolOptions = Enum.GetValues<SnowTool>().Select(tool =>
             Item(tool.ToString(), () => { settings.Tool = tool; Save(); })).ToArray();
+        tools.Items.Add(new Separator());
+        tools.Items.Add(new MenuItem { Header = "Snowball: hold Ctrl and move through snow", IsEnabled = false });
         foreach (var item in toolOptions) tools.Items.Add(item);
         var snowfall = new MenuItem { Header = "Snowfall" };
         var fallOptions = Enum.GetValues<Snowfall>().Select(level =>

@@ -7,14 +7,19 @@ namespace Snowy.Core;
 /// origin at the top left. Falling snow, settled caps, and pushed material share one field
 /// of mass so the cursor does not turn a pile into disposable particles.
 /// </summary>
-public sealed class SnowSimulation
+public sealed partial class SnowSimulation
 {
     private const int MaximumBodies = 512;
     private const int MaximumProfiles = 16_384;
     private const int MaximumFlakes = 160;
+    private const int StormFlakes = 480;
+    /// <summary>Snow depth the ground fills to quickly. Past it, a drift only grows slowly.</summary>
+    private const float GroundBase = 28f;
+    /// <summary>Steepest slope settled snow holds before it slides: tan(38°).</summary>
+    private const float ReposeSlope = 0.78f;
     private const float Epsilon = 0.0001f;
     private readonly List<SurfaceState> _surfaces = new(MaximumBodies + 1);
-    private readonly List<Flake> _flakes = new(MaximumFlakes);
+    private readonly List<Flake> _flakes = new(StormFlakes);
     private readonly LooseSnowField _looseSnow;
     private readonly List<Body> _bodies = new(MaximumBodies);
     private readonly List<SnowProfile> _profileView = new(MaximumBodies + 1);
@@ -51,6 +56,16 @@ public sealed class SnowSimulation
     public float LooseCellPitch => _looseSnow.RenderPitch;
     public int ActiveLooseCellCount => _looseSnow.ActiveCount;
 
+    /// <summary>Deepest snow on the ground (the bottom taskbar, or the screen floor without one).</summary>
+    public float GroundDepth => Ground?.Heights.Max() ?? 0;
+
+    /// <summary>The surface that plays the part of the ground: the bottom taskbar when there is one.</summary>
+    private SurfaceState? Ground => _surfaces.FirstOrDefault(surface => surface.IsGround);
+
+    /// <summary>The bottom taskbar spans the display and sits on its lower edge; it is the ground.</summary>
+    private bool IsGroundBody(Body body) =>
+        body.Kind == BodyKind.Taskbar && body.Bottom >= Height - 4 && body.Size.X >= Width * 0.8f;
+
     /// <summary>Provide current visible physical supports. Stable IDs preserve their snow when they move.</summary>
     public void SetBodies(IReadOnlyList<Body> bodies)
     {
@@ -72,24 +87,31 @@ public sealed class SnowSimulation
             .ToDictionary(surface => surface.Body!.Value.Id);
         var nextSurfaces = new List<SurfaceState>(next.Count + 1);
 
+        long? groundId = null;
+        foreach (var body in next)
+            if (IsGroundBody(body) && (groundId is null || body.Size.X > next.First(b => b.Id == groundId).Size.X))
+                groundId = body.Id;
+
         foreach (var body in next)
         {
             var count = SampleCount(body.Size.X, next.Count + 1);
+            var isGround = body.Id == groundId;
             if (oldSurfaceById.TryGetValue(body.Id, out var previous))
             {
-                var resized = ResizeSurface(previous, body, count);
+                var resized = ResizeSurface(previous, body, count, isGround: isGround);
                 nextSurfaces.Add(resized);
             }
             else
             {
-                nextSurfaces.Add(new SurfaceState(body, count, IsFloor: false));
+                nextSurfaces.Add(new SurfaceState(body, count, IsFloor: false, isGround: isGround));
             }
         }
 
         var floor = _surfaces.FirstOrDefault(surface => surface.IsFloor);
-        if (floor is null) floor = new SurfaceState(null, SampleCount(Width, next.Count + 1), IsFloor: true, floorWidth: Width, floorY: Height);
-        else if (floor.Heights.Length != SampleCount(Width, next.Count + 1))
-            floor = ResizeSurface(floor, null, SampleCount(Width, next.Count + 1), Width, Height);
+        var floorIsGround = groundId is null;
+        if (floor is null) floor = new SurfaceState(null, SampleCount(Width, next.Count + 1), IsFloor: true, floorWidth: Width, floorY: Height, isGround: floorIsGround);
+        else if (floor.Heights.Length != SampleCount(Width, next.Count + 1) || floor.IsGround != floorIsGround)
+            floor = ResizeSurface(floor, null, SampleCount(Width, next.Count + 1), Width, Height, floorIsGround);
         nextSurfaces.Add(floor);
 
         _surfaces.Clear();
@@ -109,7 +131,8 @@ public sealed class SnowSimulation
             _looseSnow.Erase(body);
             foreach (var surface in nextSurfaces)
             {
-                if (surface.Body?.Id == body.Id) continue;
+                // Windows stand in front of the ground's drift; they never erase it.
+                if (surface.Body?.Id == body.Id || surface.IsGround) continue;
                 RemoveCoveredSnow(surface, body);
             }
         }
@@ -154,7 +177,7 @@ public sealed class SnowSimulation
         if (pointer is { } current && IsFinite(current))
         {
             var start = _previousPointer ?? current;
-            if (_previousPointer is not null || tool == SnowTool.Shovel) Sweep(start, current, tool);
+            if (tool != SnowTool.Snowball && (_previousPointer is not null || tool == SnowTool.Shovel)) Sweep(start, current, tool);
             _previousPointer = current;
         }
         else _previousPointer = null;
@@ -163,7 +186,7 @@ public sealed class SnowSimulation
         _settleTimer += dt;
         if (_settleTimer >= 0.1f)
         {
-            foreach (var surface in _surfaces) surface.Settle();
+            foreach (var surface in _surfaces) surface.Settle(_wind.X);
             _settleTimer %= 0.1f;
         }
 
@@ -171,14 +194,17 @@ public sealed class SnowSimulation
         {
             Snowfall.Light => 64,
             Snowfall.Steady => 112,
-            _ => MaximumFlakes
+            Snowfall.Flurry => MaximumFlakes,
+            _ => StormFlakes
         };
         while (_flakes.Count > desiredFlakes) _flakes.RemoveAt(_flakes.Count - 1);
         while (_flakes.Count < desiredFlakes) _flakes.Add(NewFlake(scattered: true));
+        var storm = snowfall == Snowfall.Storm;
         for (var i = 0; i < _flakes.Count; i++)
-            AdvanceFlake(i, dt);
+            AdvanceFlake(i, dt, storm);
 
         _looseSnow.Step(dt, _wind, LandGranularSnow);
+        StepSnowballs(dt, pointer is { } p && IsFinite(p) ? p : null, tool);
         UpdateProfileView();
     }
 
@@ -186,6 +212,7 @@ public sealed class SnowSimulation
     {
         foreach (var surface in _surfaces) Array.Clear(surface.Heights);
         _looseSnow.Clear();
+        ClearSnowballs();
         _previousPointer = null;
         UpdateProfileView();
     }
@@ -280,9 +307,9 @@ public sealed class SnowSimulation
             _profileView.Add(surface.ToProfile(Width, Height));
     }
 
-    private static SurfaceState ResizeSurface(SurfaceState previous, Body? body, int count, float? floorWidth = null, float? floorY = null)
+    private static SurfaceState ResizeSurface(SurfaceState previous, Body? body, int count, float? floorWidth = null, float? floorY = null, bool isGround = false)
     {
-        var resized = new SurfaceState(body, count, previous.IsFloor, floorWidth ?? previous.Width, floorY ?? previous.FloorY);
+        var resized = new SurfaceState(body, count, previous.IsFloor, floorWidth ?? previous.Width, floorY ?? previous.FloorY, isGround);
         var oldWidth = previous.Width;
         var oldMass = previous.Area;
         if (previous.Heights.Length == 1 || oldWidth <= Epsilon) return resized;
@@ -303,12 +330,23 @@ public sealed class SnowSimulation
 
     private void DepositAmbientSnow(float dt, Snowfall snowfall)
     {
-        var rate = snowfall switch { Snowfall.Light => 0.6f, Snowfall.Steady => 1f, _ => 2.1f };
+        var rate = snowfall switch { Snowfall.Light => 0.6f, Snowfall.Steady => 1f, Snowfall.Flurry => 2.1f, _ => 3.4f };
+        // Past its first layer the ground keeps rising, slowly, for as long as it snows.
+        var growth = snowfall switch { Snowfall.Light => 0.006f, Snowfall.Steady => 0.012f, Snowfall.Flurry => 0.03f, _ => 0.14f };
         foreach (var surface in _surfaces)
         {
             for (var i = 0; i < surface.Heights.Length; i++)
             {
                 if (!surface.Sky[i] || surface.Shadow[i]) continue;
+                if (surface.IsGround)
+                {
+                    var limit = MathF.Min(surface.SnowCapacity[i], GroundBase * surface.Lobes[i]);
+                    var add = surface.Heights[i] < limit
+                        ? MathF.Min(limit - surface.Heights[i], surface.Deposition[i] * dt * rate)
+                        : growth * dt;
+                    surface.Heights[i] = MathF.Min(surface.SnowCapacity[i], surface.Heights[i] + add);
+                    continue;
+                }
                 var room = surface.SnowCapacity[i] - surface.Heights[i];
                 if (room <= 0) continue;
                 surface.Heights[i] += MathF.Min(room, surface.Deposition[i] * dt * rate);
@@ -322,6 +360,10 @@ public sealed class SnowSimulation
         var radius = 0.65f + depth * depth * 1.65f;
         var x = NextRandom() * Width;
         var y = scattered ? NextRandom() * Height : -5;
+        // Half the snowfall is behind the windows: hidden by them, it keeps falling to the ground.
+        var background = NextRandom() < 0.5f;
+        if (background)
+            return new Flake(new Vector2(x, y), radius, 0.3f + depth * 0.55f, Background: true);
         for (var attempt = 0; attempt < 4 && BodyCandidatesAt(x).Any(index => _bodies[index].Contains(new Vector2(x, y), radius)); attempt++)
         {
             x = NextRandom() * Width;
@@ -330,20 +372,23 @@ public sealed class SnowSimulation
         return new Flake(new Vector2(x, y), radius, 0.3f + depth * 0.55f);
     }
 
-    private void AdvanceFlake(int index, float dt)
+    private void AdvanceFlake(int index, float dt, bool storm)
     {
         var flake = _flakes[index];
         var phase = (index * 2.3999632f) % (MathF.PI * 2);
         var start = flake.Position;
+        // A storm drives the flakes down hard and swings them sideways in long gusts.
+        var gust = storm ? MathF.Sin(_elapsed * 0.31f) * 110 + MathF.Sin(_elapsed * 0.83f) * 45 : 0;
         var end = start + new Vector2(
-            (MathF.Sin(_elapsed * 0.3f + phase) * 8 + _wind.X * 80) * dt,
-            (40 + _wind.Y * 20) * dt);
+            (MathF.Sin(_elapsed * 0.3f + phase) * (storm ? 22 : 8) + gust + _wind.X * 80) * dt,
+            ((storm ? 150 : 40) + _wind.Y * 20) * dt);
 
-        var obstruction = FirstBodyHit(start, end, flake.Radius);
-        var surface = FirstSurfaceHit(start, end, flake.Radius);
+        var obstruction = flake.Background ? null : FirstBodyHit(start, end, flake.Radius);
+        var surface = FirstSurfaceHit(start, end, flake.Radius, groundOnly: flake.Background);
         if (surface is { } hitSurface && (obstruction is null || hitSurface.Time <= obstruction.Value.Time))
         {
-            hitSurface.Surface.Deposit(hitSurface.X - (hitSurface.Surface.Body?.Left ?? 0), 0.35f * flake.Radius * flake.Radius, snowfall: true, _wind.X);
+            var packing = storm ? 0.25f : 1f;
+            hitSurface.Surface.Deposit(hitSurface.X - (hitSurface.Surface.Body?.Left ?? 0), 0.35f * packing * flake.Radius * flake.Radius, snowfall: true, _wind.X);
             _flakes[index] = NewFlake(scattered: false);
         }
         else if (obstruction is not null)
@@ -352,7 +397,7 @@ public sealed class SnowSimulation
         }
         else if (end.Y > Height + 5 || end.Y < -40)
         {
-            if (end.Y > Height)
+            if (end.Y > Height && !flake.Background)
                 _surfaces.First(surface => surface.IsFloor).Deposit(Math.Clamp(end.X, 0, Width), 0.35f * flake.Radius * flake.Radius, snowfall: true, _wind.X);
             _flakes[index] = NewFlake(scattered: false);
         }
@@ -364,7 +409,7 @@ public sealed class SnowSimulation
         }
     }
 
-    private (float Time, float X, SurfaceState Surface)? FirstSurfaceHit(Vector2 start, Vector2 end, float radius)
+    private (float Time, float X, SurfaceState Surface)? FirstSurfaceHit(Vector2 start, Vector2 end, float radius, bool groundOnly = false)
     {
         var delta = end - start;
         if (delta.Y <= 0 && MathF.Abs(delta.X) < Epsilon) return null;
@@ -374,6 +419,7 @@ public sealed class SnowSimulation
         foreach (var surfaceIndex in SurfaceCandidatesInRange(minX, maxX))
         {
             var surface = _surfaces[surfaceIndex];
+            if (groundOnly && !surface.IsGround) continue;
             var body = surface.Body;
             var left = body?.Left ?? 0;
             var spanLeft = MathF.Max(0, minX - left);
@@ -443,6 +489,8 @@ public sealed class SnowSimulation
                 var suppression = 1f;
                 var boost = 0f;
                 var capacityBoost = 0f;
+                // Snow reaches the ground behind every window, so nothing above it shelters it.
+                if (!surface.IsGround)
                 foreach (var bodyIndex in BodyCandidatesAt(x))
                 {
                     var body = _bodies[bodyIndex];
@@ -477,8 +525,10 @@ public sealed class SnowSimulation
                 surface.Exposed[i] = exposed;
                 surface.Sky[i] = sky && exposed;
                 surface.Shadow[i] = suppression <= 0;
-                surface.SnowCapacity[i] = MathF.Min(surface.Capacity[i], surface.Capacity[i] * surface.Lobes[i] * (1 + capacityBoost) * suppression);
-                var taper = surface.Capacity[i] / (surface.IsFloor ? 28 : 18);
+                surface.SnowCapacity[i] = surface.IsGround
+                    ? surface.Capacity[i]
+                    : MathF.Min(surface.Capacity[i], surface.Capacity[i] * surface.Lobes[i] * (1 + capacityBoost) * suppression);
+                var taper = surface.IsGround ? 1 : surface.Capacity[i] / (surface.IsFloor ? 28 : 18);
                 surface.Deposition[i] = (0.18f + surface.Lobes[i] * 0.17f) * taper * (1 + boost) * suppression;
             }
         }
@@ -496,6 +546,11 @@ public sealed class SnowSimulation
         var lengthSquared = delta.LengthSquared();
         foreach (var surface in _surfaces)
         {
+            if (surface.IsGround)
+            {
+                Plough(surface, start, end, radius, hard, strength);
+                continue;
+            }
             var left = surface.Body?.Left ?? 0;
             for (var i = 0; i < surface.Heights.Length; i++)
             {
@@ -519,6 +574,56 @@ public sealed class SnowSimulation
             }
         }
         _looseSnow.Brush(start, end, radius, hard);
+    }
+
+    /// <summary>
+    /// Digging in the deep drift on the ground. The tool cuts the snow down to its own lower edge
+    /// and banks what it lifts against its leading side at the angle of repose. Nothing is thrown
+    /// into the air, so a held shovel leaves a clean pit with walls that slowly slump back.
+    /// </summary>
+    private void Plough(SurfaceState surface, Vector2 start, Vector2 end, float radius, bool hard, float strength)
+    {
+        var originX = surface.Body?.Left ?? 0;
+        var spacing = surface.Spacing;
+        var count = surface.Heights.Length;
+        float Index(float x) => (x - originX) / spacing;
+        var first = Math.Max(0, (int)MathF.Ceiling(Index(MathF.Min(start.X, end.X) - radius)));
+        var last = Math.Min(count - 1, (int)MathF.Floor(Index(MathF.Max(start.X, end.X) + radius)));
+        if (first > last) return;
+        var heading = end.X - start.X;
+        var delta = end - start;
+        var lengthSquared = delta.LengthSquared();
+        float left = 0, right = 0;
+        for (var i = first; i <= last; i++)
+        {
+            var height = surface.Heights[i];
+            if (height <= 0.001f) continue;
+            var x = originX + i * spacing;
+            var baseY = surface.BaseY(i * spacing);
+            var top = new Vector2(x, baseY - height);
+            var t = lengthSquared > Epsilon ? Math.Clamp(Vector2.Dot(top - start, delta) / lengthSquared, 0, 1) : 0;
+            var nearest = start + delta * t;
+            var dx = x - nearest.X;
+            if (MathF.Abs(dx) >= radius) continue;
+            var allowed = MathF.Max(0, baseY - nearest.Y - MathF.Sqrt(radius * radius - dx * dx));
+            if (height <= allowed + 0.001f) continue;
+            var removed = (height - allowed) * (hard ? 1 : strength);
+            surface.Heights[i] -= removed;
+            if (MathF.Abs(heading) > 0.01f ? heading > 0 : x >= end.X) right += removed * spacing;
+            else left += removed * spacing;
+        }
+        if (left + right <= 0.0001f) return;
+        var leftEdge = (int)MathF.Ceiling(Index(end.X - radius)) - 1;
+        var rightEdge = (int)MathF.Floor(Index(end.X + radius)) + 1;
+        // At a screen edge there is nowhere further to push, so the snow banks up behind.
+        var spill = surface.Heap(right, rightEdge, 1);
+        spill = surface.Heap(left + spill, leftEdge, -1);
+        spill = surface.Heap(spill, rightEdge, 1);
+        if (spill > 0.0001f)
+        {
+            var share = spill / spacing / (last - first + 1);
+            for (var i = first; i <= last; i++) surface.Heights[i] += share;
+        }
     }
 
     private void RemoveCoveredSnow(SurfaceState surface, Body body)
@@ -569,7 +674,7 @@ public sealed class SnowSimulation
         const float padding = 4f;
         foreach (var surface in surfaces)
         {
-            if (surface == moved) continue;
+            if (surface == moved || surface.IsGround) continue;
             var left = surface.Body?.Left ?? 0;
             for (var i = 0; i < surface.Heights.Length; i++)
             {
@@ -690,10 +795,11 @@ public sealed class SnowSimulation
 
     private sealed class SurfaceState
     {
-        public SurfaceState(Body? body, int count, bool IsFloor, float floorWidth = 1, float floorY = 0)
+        public SurfaceState(Body? body, int count, bool IsFloor, float floorWidth = 1, float floorY = 0, bool isGround = false)
         {
             Body = body;
             this.IsFloor = IsFloor;
+            IsGround = isGround;
             FloorY = floorY;
             var width = IsFloor ? floorWidth : body?.Size.X ?? 1;
             Spacing = width / (count - 1);
@@ -706,7 +812,7 @@ public sealed class SnowSimulation
             Sky = new bool[count];
             Exposed = new bool[count];
             Shadow = new bool[count];
-            if (IsFloor)
+            if (IsFloor || isGround)
             {
                 Array.Fill(Exposed, true);
                 Array.Fill(Sky, true);
@@ -715,20 +821,23 @@ public sealed class SnowSimulation
             {
                 var x = i * Spacing;
                 var limit = IsFloor ? 28f : body?.Kind == BodyKind.Taskbar ? 13f : 18f;
-                var taper = IsFloor ? 1 : Smooth(MathF.Min(1, MathF.Min(x, width - x) / 13));
+                // The ground has no practical limit: a drift can climb nearly to the top of the screen.
+                if (isGround) limit = MathF.Max(28f, (IsFloor ? floorY : body!.Value.Top) - 30f);
+                var taper = IsFloor || isGround ? 1 : Smooth(MathF.Min(1, MathF.Min(x, width - x) / 13));
                 // Reduce IDs before float conversion. Synthetic taskbar/decoration IDs are
                 // intentionally large; converting them directly erased the x-dependent lobes.
                 var phase = body is null ? 0 : (float)(((body.Value.Id % 4096) + 4096) % 4096) * 0.17f;
                 var lobe = 0.68f + MathF.Sin(x * 0.027f + phase) * 0.18f + MathF.Sin(x * 0.071f + phase * 2) * 0.09f + MathF.Sin(x * 0.13f + phase) * 0.05f;
                 Lobes[i] = lobe;
                 Capacity[i] = limit * taper;
-                SnowCapacity[i] = Capacity[i] * lobe;
+                SnowCapacity[i] = isGround ? Capacity[i] : Capacity[i] * lobe;
                 Deposition[i] = (0.18f + lobe * 0.17f) * taper;
             }
         }
 
         public Body? Body { get; }
         public bool IsFloor { get; }
+        public bool IsGround { get; }
         public float FloorY { get; }
         public float Width { get; }
         public float Spacing { get; private set; }
@@ -791,8 +900,13 @@ public sealed class SnowSimulation
             return amount - accepted;
         }
 
-        public void Settle()
+        public void Settle(float windX = 0)
         {
+            if (IsGround)
+            {
+                SettleDrift();
+                return;
+            }
             for (var i = 0; i < Heights.Length - 1; i++)
             {
                 if (!Exposed[i] || !Exposed[i + 1]) continue;
@@ -803,6 +917,61 @@ public sealed class SnowSimulation
                 Heights[from] -= transfer;
                 Heights[to] += transfer;
             }
+        }
+
+        /// <summary>
+        /// A deep drift holds its shape up to the angle of repose and avalanches beyond it.
+        /// A slow creep stands in for the fine grains the drawn surface cannot show.
+        /// </summary>
+        private void SettleDrift()
+        {
+            var steepest = ReposeSlope * Spacing;
+            for (var i = 0; i < Heights.Length - 1; i++)
+            {
+                var step = Heights[i] - Heights[i + 1];
+                var flux = step * 0.02f;
+                if (MathF.Abs(step) > steepest) flux += (step - MathF.CopySign(steepest, step)) * 0.4f;
+                var from = flux > 0 ? i : i + 1;
+                var to = from == i ? i + 1 : i;
+                var transfer = MathF.Min(MathF.Abs(flux), MathF.Min(Heights[from], MathF.Max(0, Capacity[to] - Heights[to])));
+                Heights[from] -= transfer;
+                Heights[to] += transfer;
+            }
+        }
+
+        /// <summary>
+        /// Piles pushed snow against the outside of a tool as a berm at the angle of repose,
+        /// starting at <paramref name="edge"/> and running away from the tool. Returns what found no room.
+        /// </summary>
+        public float Heap(float mass, int edge, int side)
+        {
+            if (!float.IsFinite(mass) || mass <= Epsilon) return 0;
+            if (edge < 0 || edge >= Heights.Length || side == 0) return mass;
+            var count = Math.Min(256, side > 0 ? Heights.Length - edge : edge + 1);
+            var fall = ReposeSlope * Spacing;
+            float Filled(float peak)
+            {
+                var total = 0f;
+                for (var k = 0; k < count; k++) total += MathF.Max(0, MathF.Min(Capacity[edge + side * k], peak - fall * k) - Heights[edge + side * k]);
+                return total * Spacing;
+            }
+            var low = float.PositiveInfinity;
+            for (var k = 0; k < count; k++) low = MathF.Min(low, Heights[edge + side * k] + fall * k);
+            var high = Heights[edge] + mass / Spacing + 1;
+            for (var iteration = 0; iteration < 24; iteration++)
+            {
+                var middle = (low + high) / 2;
+                if (Filled(middle) < mass) low = middle; else high = middle;
+            }
+            var remaining = mass;
+            for (var k = 0; k < count && remaining > 0; k++)
+            {
+                var i = edge + side * k;
+                var accepted = MathF.Min(remaining, MathF.Max(0, MathF.Min(Capacity[i], high - fall * k) - Heights[i]) * Spacing);
+                Heights[i] += accepted / Spacing;
+                remaining -= accepted;
+            }
+            return MathF.Max(0, remaining);
         }
 
         public SnowProfile ToProfile(float screenWidth, float screenHeight)

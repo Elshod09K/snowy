@@ -13,7 +13,7 @@ internal static class WelcomeWindow
         ("Snow on your desktop",
             "Snow settles on open windows and the bottom taskbar. Move a window to carry or push the snow around."),
         ("Sweep snow and set the wind",
-            "Sweep a pile with your pointer. Choose Shovel for a wider sweep. In Wind, drag the arrow to set its direction and strength."),
+            "Sweep a pile with your pointer. Choose Shovel to dig into the drift on the taskbar. Choose Snowball, then hold Ctrl and move through snow to roll a ball; let go to drop or throw it. Stack three for a snowman. In Wind, drag the arrow to set its direction and strength."),
         ("Snowy in the system tray",
             "Click the snowflake near the clock to open the controls. If it’s hidden, look under the up arrow. Choose Open Snowy for wallpapers and decorations.")
     ];
