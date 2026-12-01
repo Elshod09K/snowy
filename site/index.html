@@ -83,6 +83,10 @@
   <p>A snowflake appears in the menu bar. Everything is in that menu. Your desktop stays clickable the whole time.</p>
 
   <h2 id="windows">Install on Windows</h2>
+  <p><b>The easy way.</b> Press <b>Start</b>, type <b>PowerShell</b> and open it. Paste this line and press Enter. Snowy installs and opens with no SmartScreen warning.</p>
+  <pre>irm https://snowy.elshod.xyz/install.ps1 | iex</pre>
+  <p class="note">The <a href="install.ps1">script</a> is short and readable. It picks the right installer for your PC (x64 or Arm), downloads it from GitHub, checks it against its published checksum and installs it for your account. No admin password is needed.</p>
+  <p><b>Or by hand:</b></p>
   <ol>
     <li>Download <a href="https://github.com/Elshod09K/snowy/releases/download/windows-v0.2.0.0/Snowy-Setup-x64.exe">Snowy-Setup-x64.exe</a>. On a Windows on Arm laptop (Surface Pro X, Snapdragon), get <a href="https://github.com/Elshod09K/snowy/releases/download/windows-v0.2.0.0/Snowy-Setup-arm64.exe">Snowy-Setup-arm64.exe</a> instead.</li>
     <li>Open it from Downloads. Windows shows a blue <b>Windows protected your PC</b> box, because the installer is not signed with a paid certificate. Click <b>More info</b>, then <b>Run anyway</b>.</li>

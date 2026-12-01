@@ -1,0 +1,42 @@
+name: Windows one-line install
+
+on:
+  push:
+    branches: [windows-fork-features]
+    paths: ['site/install.ps1', '.github/workflows/windows-install-script.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: irm | iex in ${{ matrix.shell }} on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, shell: powershell }
+          - { runner: windows-latest, shell: pwsh }
+          - { runner: windows-11-arm, shell: powershell }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Run the published one-line installer
+        run: irm https://snowy.elshod.xyz/install.ps1 | iex
+      - name: Check Snowy is installed, registered and running
+        run: |
+          Start-Sleep -Seconds 5
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Snowy\Snowy.exe'
+          if (-not (Test-Path $app)) { throw 'Snowy.exe is missing.' }
+          if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Snowy')) { throw 'No uninstall entry.' }
+          $p = Get-Process -Name Snowy -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'Snowy is not running.' }
+          $pe = [IO.File]::ReadAllBytes($app)
+          $machine = [BitConverter]::ToUInt16($pe, [BitConverter]::ToInt32($pe, 0x3c) + 4)
+          Write-Host "Snowy running (pid $($p.Id)), PE machine $machine, version $((Get-Item $app).VersionInfo.ProductVersion)"
+      - name: Running it again updates in place
+        run: irm https://snowy.elshod.xyz/install.ps1 | iex
