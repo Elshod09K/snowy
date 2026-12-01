@@ -209,7 +209,7 @@ public sealed class DesktopHost : IDisposable
             }
             var pointer = LocalPointer(cursor, runtime.Screen);
             var wind = ClampWind(options.Wind);
-            // Hold Ctrl to roll a snowball (Alt would open app menus on Windows). Not while a
+            // Ctrl picks up an existing snowball (Alt would open app menus on Windows). Not while a
             // mouse button is down, so Ctrl-clicks and drags in other apps never pick up snow.
             runtime.Simulation.Grab = pointer is not null && options.Tool == SnowTool.Snowball &&
                 Win32.IsKeyDown(Win32.VkControl) && !Win32.IsKeyDown(Win32.VkLeftButton) && !Win32.IsKeyDown(Win32.VkRightButton);

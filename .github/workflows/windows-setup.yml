@@ -180,19 +180,17 @@ jobs:
           Start-Sleep -Seconds 100; Shot '2-storm-2min'
           if ($app.HasExited) { throw "Snowy exited during the storm (exit code $($app.ExitCode))." }
 
-          # Hold Ctrl and drag the pointer along the drift to roll a snowball, then lift and let go.
+          # No key: move the pointer along the drift to roll a snowball, lift it, then hold still to drop it.
           $work = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-          $y = $work.Bottom - 6
+          $y = $work.Bottom - 4
           [Native.Input]::SetCursorPos(80, $y) | Out-Null
           Start-Sleep -Milliseconds 200
-          [Native.Input]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)
           for ($x = 80; $x -lt $bounds.Width - 200; $x += 6) { [Native.Input]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 16 }
           Shot '3-rolling'
           for ($lift = $y; $lift -gt $y - 220; $lift -= 8) { [Native.Input]::SetCursorPos($bounds.Width - 200, $lift) | Out-Null; Start-Sleep -Milliseconds 16 }
-          Start-Sleep -Milliseconds 600
-          [Native.Input]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
-          [Native.Input]::SetCursorPos(10, 10) | Out-Null
+          Shot '3b-carried'
           Start-Sleep -Seconds 3; Shot '4-dropped-ball'
+          [Native.Input]::SetCursorPos(10, 10) | Out-Null
 
           # A window in front of the drift, then closed again.
           $notepad = Start-Process notepad -PassThru

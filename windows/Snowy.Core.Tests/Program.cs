@@ -21,6 +21,9 @@ var cases = new (string Name, Action Run)[]
     ("a steep drift wall slumps to the angle of repose", DriftSlumps),
     ("a rolled snowball gathers snow, falls and rests on the ground", SnowballRollsAndRests),
     ("three stacked snowballs make a snowman with a face", SnowmanGetsFace),
+    ("without the grab key, rolling through snow makes a ball that drops when the pointer rests", RollWithoutKey),
+    ("without the grab key, three carried balls stack into a snowman", SnowmanWithoutKey),
+    ("moving over a snowman without the grab key never picks it apart", HoverLeavesSnowman),
 };
 
 foreach (var test in cases)
@@ -327,6 +330,81 @@ static void SnowmanGetsFace()
     Check(snow.SnowballCount == 3, $"Expected three balls (got {snow.SnowballCount}).");
     Check(snow.Balls.Any(ball => ball.Part == BallPart.Carrot), "Three stacked balls should get a carrot nose.");
     Check(snow.Balls.Count(ball => ball.Part == BallPart.Coal) >= 10, "The snowman should get coal eyes, a smile and buttons.");
+}
+
+static SnowSimulation DeepSnow()
+{
+    var snow = new SnowSimulation(600, 500);
+    snow.SetBodies(Array.Empty<Body>());
+    for (var i = 0; i < 20 * 60 * 3; i++) snow.Step(0.05f, Snowfall.Storm, Vector2.Zero, null, SnowTool.Glove, false);
+    return snow;
+}
+
+static float FloorTop(SnowSimulation snow, float x) =>
+    MathF.Min(499, 500 - At(snow.Profiles.Single(profile => profile.Id == long.MinValue), x) + 4);
+
+/// <summary>Roll along the drift, carry the ball to the target, rest there and let it drop. No grab key.</summary>
+static void RollCarryDrop(SnowSimulation snow, int startX, int length, Vector2 target)
+{
+    for (var x = startX; x <= startX + length; x += 3)
+        snow.Step(0.016f, Snowfall.Light, Vector2.Zero, new Vector2(x, FloorTop(snow, x)), SnowTool.Snowball, true);
+    var from = new Vector2(startX + length, FloorTop(snow, startX + length));
+    for (var t = 1; t <= 60; t++)
+        snow.Step(0.016f, Snowfall.Light, Vector2.Zero, Vector2.Lerp(from, target, t / 60f), SnowTool.Snowball, true);
+    for (var i = 0; i < 240; i++) snow.Step(0.016f, Snowfall.Light, Vector2.Zero, target, SnowTool.Snowball, true);
+}
+
+static void RollWithoutKey()
+{
+    var snow = DeepSnow();
+    for (var x = 100; x <= 400; x += 3)
+        snow.Step(0.016f, Snowfall.Light, Vector2.Zero, new Vector2(x, FloorTop(snow, x)), SnowTool.Snowball, true);
+    Check(snow.SnowballCount == 1, $"Moving through snow should start one ball (got {snow.SnowballCount}).");
+    var rolled = snow.Balls.Single(ball => ball.Part == BallPart.Snow);
+    Check(MathF.Abs(rolled.Position.X - 400) < 2, "The ball should follow the pointer while it moves.");
+    Check(rolled.Radius > 8, $"Rolling should grow the ball (radius {rolled.Radius:0.0}).");
+    var rest = new Vector2(400, rolled.Position.Y);
+    for (var i = 0; i < 20; i++) snow.Step(0.016f, Snowfall.Light, Vector2.Zero, rest, SnowTool.Snowball, true);
+    Check(MathF.Abs(snow.Balls.Single(ball => ball.Part == BallPart.Snow).Position.X - 400) < 2, "A short pause should not drop the ball yet.");
+    for (var i = 0; i < 200; i++) snow.Step(0.016f, Snowfall.Light, Vector2.Zero, rest, SnowTool.Snowball, true);
+    // Moving away from it again must not pick it back up.
+    for (var x = 400; x <= 560; x += 3)
+        snow.Step(0.016f, Snowfall.Light, Vector2.Zero, new Vector2(x, 100), SnowTool.Snowball, true);
+    var ball = snow.Balls.First(b => b.Part == BallPart.Snow);
+    Check(MathF.Abs(ball.Position.X - 400) < 6, $"The dropped ball should stay where it was left (x {ball.Position.X:0}).");
+}
+
+static void SnowmanWithoutKey()
+{
+    var snow = DeepSnow();
+    RollCarryDrop(snow, 20, 160, new Vector2(300, FloorTop(snow, 300) - 60));
+    for (var b = 1; b < 3; b++)
+    {
+        var stackTop = snow.Balls.Where(ball => ball.Part == BallPart.Snow).Select(ball => ball.Position.Y - ball.Radius).Min();
+        RollCarryDrop(snow, 20 + b * 180, 140, new Vector2(300, stackTop - 50));
+    }
+    Check(snow.SnowballCount == 3, $"Expected three balls (got {snow.SnowballCount}).");
+    Check(snow.Balls.Any(ball => ball.Part == BallPart.Carrot), "Three carried balls should stack into a snowman with a nose.");
+}
+
+static void HoverLeavesSnowman()
+{
+    var snow = DeepSnow();
+    RollCarryDrop(snow, 20, 160, new Vector2(300, FloorTop(snow, 300) - 60));
+    for (var b = 1; b < 3; b++)
+    {
+        var stackTop = snow.Balls.Where(ball => ball.Part == BallPart.Snow).Select(ball => ball.Position.Y - ball.Radius).Min();
+        RollCarryDrop(snow, 20 + b * 180, 140, new Vector2(300, stackTop - 50));
+    }
+    var before = snow.Balls.Where(ball => ball.Part == BallPart.Snow).Select(ball => ball.Position).ToArray();
+    // Sweep the pointer straight through the snowman and the snow around it.
+    for (var y = 120; y <= 499; y += 40)
+    for (var x = 220; x <= 380; x += 4)
+        snow.Step(0.016f, Snowfall.Light, Vector2.Zero, new Vector2(x, y), SnowTool.Snowball, true);
+    var after = snow.Balls.Where(ball => ball.Part == BallPart.Snow).Select(ball => ball.Position).ToArray();
+    Check(snow.Balls.Any(ball => ball.Part == BallPart.Carrot), "The snowman should survive the pointer passing over it.");
+    for (var i = 0; i < before.Length; i++)
+        Check(Vector2.Distance(before[i], after[i]) < 3, "Hovering must not move the snowman's balls.");
 }
 
 static void Advance(SnowSimulation simulation, int frames)

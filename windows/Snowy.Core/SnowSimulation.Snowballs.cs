@@ -18,11 +18,21 @@ public sealed partial class SnowSimulation
     private readonly List<BallSprite> _ballSprites = new(MaximumBallSprites);
     private int _nextBallId = 1;
     private int? _heldBallId;
+    private bool _heldByKey;
     private bool _wasGrabbing;
+    private float _stillTime;
+    /// <summary>How long the pointer must rest before a ball rolled without the grab key drops.</summary>
+    private const float DropAfterStill = 0.5f;
+    /// <summary>Pointer travel per frame, in DIPs, that still counts as resting.</summary>
+    private const float StillTravel = 0.6f;
     private Vector2? _previousBallCursor;
     private Vector2 _cursorVelocity;
 
-    /// <summary>True while the grab key is held. With the Snowball tool it rolls, carries and throws.</summary>
+    /// <summary>
+    /// True while the grab key is held. With the Snowball tool it picks up any ball and holds it
+    /// until the key is released. Without it, moving through snow rolls a new ball, which follows
+    /// the pointer and drops once the pointer rests.
+    /// </summary>
     public bool Grab { get; set; }
 
     /// <summary>Snowballs and snowman faces to draw this frame.</summary>
@@ -53,7 +63,9 @@ public sealed partial class SnowSimulation
         _snowballs.Clear();
         _ballSprites.Clear();
         _heldBallId = null;
+        _heldByKey = false;
         _wasGrabbing = false;
+        _stillTime = 0;
     }
 
     private Snowball? BallById(long id)
@@ -78,27 +90,49 @@ public sealed partial class SnowSimulation
     private void StepSnowballs(float dt, Vector2? cursor, SnowTool tool)
     {
         var onScreen = cursor is { } c && c.X >= 0 && c.X <= Width && c.Y >= 0 && c.Y <= Height;
-        var grabbing = tool == SnowTool.Snowball && Grab && onScreen;
-        if (cursor is { } now && _previousBallCursor is { } before && dt > 0)
+        var inTool = tool == SnowTool.Snowball && onScreen;
+        var keyDown = inTool && Grab;
+        var travel = cursor is { } now && _previousBallCursor is { } before ? Vector2.Distance(now, before) : 0;
+        if (cursor is { } current && _previousBallCursor is { } previous && dt > 0)
         {
-            var instant = (now - before) / dt;
+            var instant = (current - previous) / dt;
             _cursorVelocity += (instant - _cursorVelocity) * MathF.Min(1, dt * 18);
         }
         else _cursorVelocity = Vector2.Zero;
+        _stillTime = travel > StillTravel ? 0 : _stillTime + dt;
 
-        if (grabbing && cursor is { } point)
+        // Let go of the held ball: the tool changed or the pointer left, the grab key came up,
+        // or (rolling without the key) the pointer has come to rest.
+        if (_heldBallId is not null)
         {
-            if (!_wasGrabbing) BeginGrab(point);
-            if (_heldBallId is { } held && BallById(held) is { } ball)
+            if (!inTool || _heldByKey && !keyDown || !_heldByKey && !keyDown && _stillTime >= DropAfterStill) ReleaseHeld();
+            else if (keyDown) _heldByKey = true;
+        }
+
+        if (_heldBallId is null && inTool && cursor is { } point)
+        {
+            if (keyDown && !_wasGrabbing)
             {
-                var from = _previousBallCursor ?? point;
-                ball.Position = point;
-                ball.Velocity = _cursorVelocity;
-                GatherSnow(ball, from, point);
+                BeginGrab(point);
+                _heldByKey = true;
+            }
+            else if (!keyDown && travel > StillTravel && IsInSnow(point) && !NearBall(point))
+            {
+                // Moving through snow starts a new ball. Existing balls are only picked up with the
+                // grab key, so passing over a ball or a snowman never knocks it over.
+                BeginNewBall(point);
+                _heldByKey = false;
             }
         }
-        else if (_wasGrabbing) ReleaseHeld();
-        _wasGrabbing = grabbing;
+
+        if (_heldBallId is { } held && BallById(held) is { } ball && cursor is { } target)
+        {
+            var from = _previousBallCursor ?? target;
+            ball.Position = target;
+            ball.Velocity = _cursorVelocity;
+            GatherSnow(ball, from, target);
+        }
+        _wasGrabbing = keyDown;
         _previousBallCursor = cursor;
 
         if (_snowballs.Count == 0)
@@ -107,9 +141,39 @@ public sealed partial class SnowSimulation
             return;
         }
         FollowSupports();
-        foreach (var ball in _snowballs)
-            if (!ball.IsHeld && !ball.IsResting) Integrate(ball, dt);
+        foreach (var each in _snowballs)
+            if (!each.IsHeld && !each.IsResting) Integrate(each, dt);
         RebuildBallSprites();
+    }
+
+    /// <summary>True when the point is inside settled snow on an exposed surface.</summary>
+    private bool IsInSnow(Vector2 point)
+    {
+        foreach (var surface in _surfaces)
+        {
+            var local = point.X - (surface.Body?.Left ?? 0);
+            if (local < 0 || local > surface.Width || !surface.IsExposedAt(local)) continue;
+            var height = surface.HeightAt(local);
+            if (height < 1.5f) continue;
+            var baseY = surface.BaseY(local);
+            if (point.Y >= baseY - height - 3 && point.Y <= baseY + 3) return true;
+        }
+        return false;
+    }
+
+    private bool NearBall(Vector2 point)
+    {
+        foreach (var ball in _snowballs)
+            if (Vector2.Distance(ball.Position, point) < ball.Radius + 10) return true;
+        return false;
+    }
+
+    private void BeginNewBall(Vector2 cursor)
+    {
+        if (_snowballs.Count >= MaximumSnowballs) return;
+        var ball = new Snowball(_nextBallId++, cursor, 0) { IsHeld = true };
+        _snowballs.Add(ball);
+        _heldBallId = ball.Id;
     }
 
     private void BeginGrab(Vector2 cursor)
@@ -154,7 +218,8 @@ public sealed partial class SnowSimulation
                     new Vector2(Width - _looseSnow.CellSize, Height - _looseSnow.CellSize)), new Vector2(0, 1));
             return;
         }
-        var velocity = _cursorVelocity;
+        var velocity = _heldByKey || _stillTime < DropAfterStill ? _cursorVelocity : Vector2.Zero;
+        _heldByKey = false;
         var speed = velocity.Length();
         if (speed > 1500) velocity *= 1500 / speed;
         ball.IsHeld = false;
