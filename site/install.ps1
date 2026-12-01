@@ -27,7 +27,10 @@
         Write-Host "Downloading Snowy $version ($arch)..."
         $setup = Join-Path $work $name
         Invoke-WebRequest -UseBasicParsing "$base/$name" -OutFile $setup
-        $expected = ((Invoke-WebRequest -UseBasicParsing "$base/$name.sha256").Content -split '\s+')[0].Trim()
+        # GitHub serves the checksum as a binary file, so save it and read it back as text.
+        $sumFile = "$setup.sha256"
+        Invoke-WebRequest -UseBasicParsing "$base/$name.sha256" -OutFile $sumFile
+        $expected = ((Get-Content -LiteralPath $sumFile -Raw).Trim() -split '\s+')[0]
         $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
         if ($actual -ne $expected.ToUpperInvariant()) {
             Write-Host 'The download does not match its checksum. Nothing was installed.' -ForegroundColor Red
